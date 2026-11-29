@@ -144,6 +144,7 @@ internal static class CollectorBird
             RememberLook(orb);
             var isCarried = carried != null && carried.Contains(key);
             if (!isCarried && (!orb.IsReadyToBeAttracted || !orb.IsNotBeingAttracted)) continue;
+            if (!isCarried && HoarderCharm.Claims(orb)) continue; // the charmed monkey is going for it
             seen.Add(key);
             OrbsByKey[key] = orb;
             if (!isCarried) Spots.Add(new OrbSpot(key, ToNumerics(orb.GetPosition())));
@@ -406,6 +407,18 @@ internal static class CollectorBird
         OrbLooks[rank] = copy;
         OrbLookSizes[rank] = orb.visual.lossyScale; // its real size in the world
         ModLog.InfoOnce($"orb-look-{rank}", $"CollectorBird: learned the {orb.size} orb's look (rank {rank}).");
+    }
+
+    /// <summary>Lets others (the Hoarder altar) teach the shared orb looks.</summary>
+    internal static void Learn(ExperienceOrb orb) => RememberLook(orb);
+
+    /// <summary>The hidden copy of a rank's orb look, if one was seen, with its real size in the world.</summary>
+    internal static Transform? KnownLook(int rank, out Vector3 worldSize)
+    {
+        worldSize = Vector3.one;
+        if (!OrbLooks.TryGetValue(rank, out var look) || look == null) return null;
+        if (OrbLookSizes.TryGetValue(rank, out var size)) worldSize = size;
+        return look;
     }
 
     /// <summary>The look for a rank, or the nearest one known (smaller first).</summary>

@@ -30,7 +30,7 @@ internal static class HoarderCharm
     private static Hoarder? _charmed;
     private static EnemyHealthContainer? _charmedHealth;
     private static Vector3 _altar;
-    private static GameObject? _altarMarker;
+    private static AltarLook? _altarLook;
     private static float _nextRenew;
     private static float _nextCashIn;
     private static bool _hostWarned;
@@ -50,6 +50,18 @@ internal static class HoarderCharm
     private static float _nextSteer;
     private static WorldLabel? _monkeyLabel;
     private static WorldLabel? _altarLabel;
+    private static ExperienceOrb? _claimed; // the orb the monkey is running to (the bird leaves it alone)
+    private static bool _delivering; // running its stash to the altar
+    private static float _deliverSince;
+    private const float DeliverReach = 1.8f;
+    private const float DeliverGiveUp = 15f;
+
+    /// <summary>Whether the charmed monkey is going for this orb, so the Collector bird skips it.</summary>
+    public static bool Claims(ExperienceOrb orb)
+    {
+        if (!_active || _charmed == null || orb == null) return false;
+        return _claimed != null && _claimed.Pointer == orb.Pointer;
+    }
 
     private const float OrbSearch = 14f; // how far from itself the monkey looks for orbs
     private const float OrbLeash = 25f; // ... and never farther than this from you
@@ -81,7 +93,7 @@ internal static class HoarderCharm
         _localClientId = identity.OwnerClientId;
         if (_charmed == null || _charmedHealth == null)
         {
-            if (_altarMarker != null || _monkeyLabel != null)
+            if (_altarLook != null || _monkeyLabel != null)
             {
                 // The charmed Hoarder died: its stash dropped where it fell.
                 RemoveAltar();
@@ -90,6 +102,8 @@ internal static class HoarderCharm
                 _monkeyLabel = null;
                 _altarLabel = null;
                 _hasGoal = false;
+                _claimed = null;
+                _delivering = false;
             }
 
             return;
@@ -100,6 +114,9 @@ internal static class HoarderCharm
             _nextRenew = now + RenewSeconds;
             Corrupt(_charmedHealth, null);
         }
+
+        var sack = _charmed.gatheredExperience != null ? _charmed.gatheredExperience.Value : 0f;
+        _altarLook?.Animate(Time.time, sack / 300f);
 
         if (!_charmed.IsServer)
         {
@@ -117,8 +134,27 @@ internal static class HoarderCharm
         var owner = body != null ? body.transform.position : _charmed.transform.position;
         PlanAndGather(_charmed, owner, now);
         CheckCredit(_charmed, now);
-        if (body != null && now >= _nextCashIn && Vector3.Distance(body.transform.position, _altar) <= AltarReach) CashIn(_charmed, now);
-        ShowLabels(_charmed, body != null && Vector3.Distance(body.transform.position, _altar) <= AltarReach);
+        var ownerAtAltar = body != null && Vector3.Distance(body.transform.position, _altar) <= AltarReach;
+        var stashNow = _charmed.gatheredExperience != null ? _charmed.gatheredExperience.Value : 0f;
+        if (!_delivering && ownerAtAltar && now >= _nextCashIn && stashNow > 0f)
+        {
+            _delivering = true; // the monkey runs its sack over; it drops it once it is there
+            _deliverSince = now;
+        }
+
+        if (_delivering)
+        {
+            var flat = _charmed.transform.position - _altar;
+            flat.y = 0f;
+            if (flat.magnitude <= DeliverReach) CashIn(_charmed, now);
+            else if (now - _deliverSince > DeliverGiveUp)
+            {
+                ModLog.WarnOnce("altar-unreachable", "HoarderCharm: the Hoarder couldn't reach the altar; it dropped its stash where it stands.");
+                CashIn(_charmed, now);
+            }
+        }
+
+        ShowLabels(_charmed, ownerAtAltar);
     }
 
     /// <summary>The charmed Hoarder no longer hurts players: its contact damage is off and its hit list stays empty.</summary>
@@ -146,6 +182,15 @@ internal static class HoarderCharm
     {
         var monkey = hoarder.transform.position;
         _monkeyAttractor ??= new ICanAttractExperience(hoarder.Pointer);
+        if (_delivering)
+        {
+            _claimed = null;
+            _goal = _altar;
+            _hasGoal = true;
+            Steer(hoarder, now);
+            return;
+        }
+
         ExperienceOrb? best = null;
         var bestDistance = float.MaxValue;
         var all = ExperienceOrb.AllOrbs;
@@ -170,6 +215,7 @@ internal static class HoarderCharm
             }
         }
 
+        _claimed = best;
         if (best != null) _goal = best.GetPosition();
         else
         {
@@ -179,8 +225,12 @@ internal static class HoarderCharm
         }
 
         _hasGoal = true;
+        Steer(hoarder, now);
+    }
 
-        // Also steer here, in case the game doesn't run the Hoarder's own navigation while it is charmed.
+    /// <summary>Also steers here, in case the game doesn't run the Hoarder's own navigation while it is charmed.</summary>
+    private static void Steer(Hoarder hoarder, float now)
+    {
         var navigator = hoarder.GetNavigator();
         var agent = navigator != null ? navigator.agent : null;
         if (agent != null && agent.isOnNavMesh && now >= _nextSteer)
@@ -233,7 +283,9 @@ internal static class HoarderCharm
         _altarLabel ??= WorldLabel.Create("ARC_AltarLabel", new Color(1f, 0.85f, 0.35f));
         _monkeyLabel?.Show(hoarder.transform.position + Vector3.up * 3.2f, FormattableString.Invariant($"Your Hoarder\n{xp:0} XP gathered"));
         var bonus = CollectorRules.OrbValue(xp, CollectorRules.AltarBonus * 100f);
-        _altarLabel?.Show(_altar + Vector3.up * 3.6f, atAltar
+        _altarLabel?.Show(_altar + Vector3.up * 3.6f, _delivering
+            ? FormattableString.Invariant($"Your Hoarder is bringing {bonus:0} XP...")
+            : atAltar
             ? (xp > 0f ? FormattableString.Invariant($"Cashing in {bonus:0} XP!") : "Altar: nothing to cash in yet")
             : FormattableString.Invariant($"Altar\nStand here to cash in {bonus:0} XP (+20%)"));
     }
@@ -286,20 +338,23 @@ internal static class HoarderCharm
     private static void CashIn(Hoarder hoarder, float now)
     {
         var stash = hoarder.gatheredExperience;
-        if (stash == null || !(stash.Value > 0f)) return;
         _nextCashIn = now + CashInCooldown;
+        if (stash == null || !(stash.Value > 0f))
+        {
+            _delivering = false;
+            return;
+        }
+
         var before = stash.Value;
         if (_lastDropped > 0f && Math.Abs(before - _lastDropped) < 0.01f)
         {
             // The game didn't empty the stash after the last drop: never pay the same stash twice.
             ModLog.WarnOnce("altar-stash-kept", "HoarderCharm: the Hoarder kept its stash after dropping it; cash-in stopped to avoid double XP.");
+            _delivering = false;
             return;
         }
 
-        var navigator = hoarder.GetNavigator();
-        var agent = navigator != null ? navigator.agent : null;
-        if (agent != null && agent.isOnNavMesh) agent.Warp(_altar);
-        else hoarder.transform.position = _altar;
+        _delivering = false;
         stash.Value = CollectorRules.OrbValue(before, CollectorRules.AltarBonus * 100f);
         _lastDropped = stash.Value;
         hoarder.DropGatheredExperienceRpc();
@@ -366,6 +421,8 @@ internal static class HoarderCharm
             _savedContactDamage = -1f;
             _expectedStash = hoarder.gatheredExperience != null ? hoarder.gatheredExperience.Value : 0f;
             Sent.Clear();
+            _delivering = false;
+            _claimed = null;
             KeepHarmless();
             _altar = hoarder.transform.position;
             _nextRenew = Time.unscaledTime + RenewSeconds;
@@ -391,43 +448,17 @@ internal static class HoarderCharm
         health.InstantlyCorruptRpc(_localClientId, spell, ElementType.Dark, health.MaxHealth * CorruptionAmountFactor, CorruptionElementBehaviour.UseDarkElement);
     }
 
-    /// <summary>A small pillar of orb glow where the Hoarder was charmed (this PC only).</summary>
+    /// <summary>The altar's pedestal and orbs where the Hoarder was charmed (this PC only).</summary>
     private static void MakeAltar()
     {
         RemoveAltar();
-        Transform? look = null;
-        var all = ExperienceOrb.AllOrbs;
-        if (all != null)
-            for (var i = 0; i < all.Count && look == null; i++)
-                if (all[i] != null && all[i].visual != null) look = all[i].visual;
-
-        var altar = new GameObject("ARC_HoarderAltar");
-        altar.transform.position = _altar;
-        if (look != null)
-        {
-            for (var i = 0; i < 3; i++)
-            {
-                var part = Object.Instantiate(look.gameObject, altar.transform, false);
-                foreach (var behaviour in part.GetComponentsInChildren<MonoBehaviour>(true))
-                    if (behaviour != null) Object.Destroy(behaviour);
-                foreach (var collider in part.GetComponentsInChildren<Collider>(true))
-                    if (collider != null) Object.Destroy(collider);
-                part.transform.localPosition = new Vector3(0f, 0.6f + i * 0.9f, 0f);
-                part.transform.localScale = look.localScale * (2.2f - i * 0.5f);
-            }
-        }
-        else
-        {
-            ModLog.WarnOnce("altar-no-look", "HoarderCharm: no orb on the map to copy the altar's look from; the altar is invisible this time.");
-        }
-
-        _altarMarker = altar;
+        _altarLook = new AltarLook(_altar);
     }
 
     private static void RemoveAltar()
     {
-        if (_altarMarker != null) Object.Destroy(_altarMarker);
-        _altarMarker = null;
+        _altarLook?.Destroy();
+        _altarLook = null;
     }
 
     private static void Reset()
@@ -438,6 +469,8 @@ internal static class HoarderCharm
         _hasGoal = false;
         _monkeyAttractor = null;
         Sent.Clear();
+        _delivering = false;
+        _claimed = null;
         _expectedStash = 0f;
         _monkeyLabel?.Destroy();
         _altarLabel?.Destroy();
