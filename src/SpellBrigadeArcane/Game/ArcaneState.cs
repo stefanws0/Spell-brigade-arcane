@@ -78,13 +78,15 @@ internal static class ArcaneState
         }
 
         long stamp;
+        int levelsBought;
         try
         {
             stamp = GameUpgrades.SaveClearedTicks;
+            levelsBought = GameUpgrades.TotalBought;
             if (!_firstLoadLogged)
             {
                 _firstLoadLogged = true;
-                ModLog.Info($"ArcaneState: game is initialised; save stamp {AsDate(stamp)}, gold {GameUpgrades.Gold}, {GameUpgrades.TotalBought} level(s) bought.");
+                ModLog.Info($"ArcaneState: game is initialised; save stamp {AsDate(stamp)}, gold {GameUpgrades.Gold}, {levelsBought} level(s) bought.");
             }
         }
         catch (Exception ex)
@@ -93,7 +95,7 @@ internal static class ArcaneState
             return false;
         }
 
-        var r = LoadRules.Decide(Defs, data, stamp);
+        var r = LoadRules.Decide(Defs, data, stamp, levelsBought);
         foreach (var n in r.Notes) ModLog.WarnOnce("arcane-note-" + n, "ArcaneState: " + n);
         if (r.WasReset)
         {
@@ -228,6 +230,14 @@ internal static class ArcaneState
         {
             var data = Current.ToSave();
             data.GameSaveClearedTicks = _gameStamp;
+            try
+            {
+                data.GameLevelsBought = GameUpgrades.TotalBought;
+            }
+            catch (Exception)
+            {
+                data.GameLevelsBought = null; // game save not readable right now; the load rule falls back to "zero levels = reset"
+            }
             SaveFile.Write(SavePath, data);
             _dirty = false;
             _saveFailing = false;

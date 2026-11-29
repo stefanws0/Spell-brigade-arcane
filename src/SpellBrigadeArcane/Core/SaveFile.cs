@@ -22,6 +22,12 @@ public sealed class SaveData
     public long? GameSaveClearedTicks { get; set; }
 
     /// <summary>
+    /// How many enchantment levels the game's save had bought when this was written; null in saves from before 0.5.2.
+    /// A real reset takes those levels away, a game update re-stamping the save doesn't (see <see cref="LoadRules"/>).
+    /// </summary>
+    public int? GameLevelsBought { get; set; }
+
+    /// <summary>
     /// True if this save was written for a game save that has since been reset. Only call it with the stamp of a loaded
     /// game save (the game layer reads it once the Enchantments screen is set up).
     /// </summary>
