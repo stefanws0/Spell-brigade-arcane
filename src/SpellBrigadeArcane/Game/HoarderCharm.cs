@@ -37,6 +37,24 @@ internal static class HoarderCharm
     private static bool _usedThisStage;
     private static int _errors;
     private static float _lastDropped = -1f;
+    private static Enemy? _charmedEnemy;
+    private static float _savedContactDamage = -1f;
+    private static Vector3 _goal;
+    private static bool _hasGoal;
+    private static bool _steerInstalled;
+    private static ICanAttractExperience? _monkeyAttractor;
+    private static readonly System.Collections.Generic.List<(ExperienceOrb Orb, float Xp)> Sent = new();
+    private static float _expectedStash;
+    private static float _nextCreditCheck;
+    private static bool _deficitSeen;
+    private static float _nextSteer;
+    private static WorldLabel? _monkeyLabel;
+    private static WorldLabel? _altarLabel;
+
+    private const float OrbSearch = 14f; // how far from itself the monkey looks for orbs
+    private const float OrbLeash = 25f; // ... and never farther than this from you
+    private const float GatherReach = 2.2f;
+    private const float FollowDistance = 3.5f;
 
     public static void Update(float now)
     {
@@ -50,6 +68,7 @@ internal static class HoarderCharm
 
         if (!_installTried) Install();
         if (!_installed) return;
+        if (!_steerInstalled) InstallSteering();
 
         var id = identity!.GetInstanceID();
         if (id != _stageId)
@@ -62,7 +81,17 @@ internal static class HoarderCharm
         _localClientId = identity.OwnerClientId;
         if (_charmed == null || _charmedHealth == null)
         {
-            if (_altarMarker != null) RemoveAltar(); // the charmed Hoarder died: its stash dropped where it fell
+            if (_altarMarker != null || _monkeyLabel != null)
+            {
+                // The charmed Hoarder died: its stash dropped where it fell.
+                RemoveAltar();
+                _monkeyLabel?.Destroy();
+                _altarLabel?.Destroy();
+                _monkeyLabel = null;
+                _altarLabel = null;
+                _hasGoal = false;
+            }
+
             return;
         }
 
@@ -83,17 +112,174 @@ internal static class HoarderCharm
             return;
         }
 
-        SteerToOrbs(_charmed);
+        KeepHarmless();
         var body = identity.currentGameplayPlayer;
+        var owner = body != null ? body.transform.position : _charmed.transform.position;
+        PlanAndGather(_charmed, owner, now);
+        CheckCredit(_charmed, now);
         if (body != null && now >= _nextCashIn && Vector3.Distance(body.transform.position, _altar) <= AltarReach) CashIn(_charmed, now);
+        ShowLabels(_charmed, body != null && Vector3.Distance(body.transform.position, _altar) <= AltarReach);
     }
 
-    /// <summary>Keeps the charmed Hoarder hunting orbs instead of the corrupted enemies' usual "attack other enemies".</summary>
-    private static void SteerToOrbs(Hoarder hoarder)
+    /// <summary>The charmed Hoarder no longer hurts players: its contact damage is off and its hit list stays empty.</summary>
+    private static void KeepHarmless()
     {
+        var enemy = _charmedEnemy;
+        if (enemy == null) return;
+        if (enemy.contactDamage != 0f)
+        {
+            if (_savedContactDamage < 0f) _savedContactDamage = enemy.contactDamage;
+            enemy.contactDamage = 0f;
+            enemy.SetDamageInfo();
+        }
+
+        var hits = enemy.hitboxesToDamage;
+        if (hits != null && hits.Count > 0) hits.Clear();
+    }
+
+    /// <summary>
+    /// Picks where the monkey goes (the steering patch sends its NavMeshAgent there): the nearest free orb near it and near
+    /// you, else trotting after you. Orbs within reach are pulled into it with the game's own attraction, so its sack
+    /// fills (and it grows) like a wild Hoarder's.
+    /// </summary>
+    private static void PlanAndGather(Hoarder hoarder, Vector3 owner, float now)
+    {
+        var monkey = hoarder.transform.position;
+        _monkeyAttractor ??= new ICanAttractExperience(hoarder.Pointer);
+        ExperienceOrb? best = null;
+        var bestDistance = float.MaxValue;
+        var all = ExperienceOrb.AllOrbs;
+        for (var i = 0; all != null && i < all.Count; i++)
+        {
+            var orb = all[i];
+            if (orb == null || !orb.IsReadyToBeAttracted || !orb.IsNotBeingAttracted) continue;
+            var at = orb.GetPosition();
+            var d = Vector3.Distance(at, monkey);
+            if (d <= GatherReach)
+            {
+                orb.AttractTowards(_monkeyAttractor);
+                Sent.Add((orb, orb.NumberOfExperience));
+                continue;
+            }
+
+            if (d > OrbSearch || Vector3.Distance(at, owner) > OrbLeash) continue;
+            if (d < bestDistance)
+            {
+                bestDistance = d;
+                best = orb;
+            }
+        }
+
+        if (best != null) _goal = best.GetPosition();
+        else
+        {
+            var away = monkey - owner;
+            away.y = 0f;
+            _goal = away.sqrMagnitude > FollowDistance * FollowDistance ? owner + away.normalized * FollowDistance : monkey;
+        }
+
+        _hasGoal = true;
+
+        // Also steer here, in case the game doesn't run the Hoarder's own navigation while it is charmed.
         var navigator = hoarder.GetNavigator();
-        if (navigator == null || navigator.closestExperienceOrbTargeter == null) return;
-        navigator.activeTargeter = navigator.closestExperienceOrbTargeter;
+        var agent = navigator != null ? navigator.agent : null;
+        if (agent != null && agent.isOnNavMesh && now >= _nextSteer)
+        {
+            _nextSteer = now + 0.25f;
+            agent.isStopped = false;
+            agent.SetDestination(_goal);
+        }
+    }
+
+    /// <summary>
+    /// Makes sure every orb pulled into the monkey ends up in its sack: if the game didn't count one (a charmed Hoarder
+    /// may not collect), the mod adds its XP. Never counts an orb twice.
+    /// </summary>
+    private static void CheckCredit(Hoarder hoarder, float now)
+    {
+        var stash = hoarder.gatheredExperience;
+        if (stash == null) return;
+        for (var i = Sent.Count - 1; i >= 0; i--)
+        {
+            var (orb, xp) = Sent[i];
+            if (orb != null && orb.gameObject.activeInHierarchy && ExperienceOrb.AllOrbs.Contains(orb)) continue; // still flying in
+            _expectedStash += xp;
+            Sent.RemoveAt(i);
+        }
+
+        if (now < _nextCreditCheck) return;
+        _nextCreditCheck = now + 0.5f;
+        if (stash.Value < _expectedStash - 0.01f && !_deficitSeen)
+        {
+            _deficitSeen = true; // the game may count it a moment later: check again before adding
+        }
+        else if (stash.Value < _expectedStash - 0.01f)
+        {
+            _deficitSeen = false;
+            ModLog.InfoOnce("hoarder-credit", "HoarderCharm: the game didn't count orbs for the charmed Hoarder; the mod adds them to its sack.");
+            stash.Value = _expectedStash;
+        }
+        else
+        {
+            _deficitSeen = false;
+            _expectedStash = stash.Value;
+        }
+    }
+
+    private static void ShowLabels(Hoarder hoarder, bool atAltar)
+    {
+        var xp = hoarder.gatheredExperience != null ? hoarder.gatheredExperience.Value : 0f;
+        _monkeyLabel ??= WorldLabel.Create("ARC_HoarderLabel", new Color(0.85f, 0.6f, 1f));
+        _altarLabel ??= WorldLabel.Create("ARC_AltarLabel", new Color(1f, 0.85f, 0.35f));
+        _monkeyLabel?.Show(hoarder.transform.position + Vector3.up * 3.2f, FormattableString.Invariant($"Your Hoarder\n{xp:0} XP gathered"));
+        var bonus = CollectorRules.OrbValue(xp, CollectorRules.AltarBonus * 100f);
+        _altarLabel?.Show(_altar + Vector3.up * 3.6f, atAltar
+            ? (xp > 0f ? FormattableString.Invariant($"Cashing in {bonus:0} XP!") : "Altar: nothing to cash in yet")
+            : FormattableString.Invariant($"Altar\nStand here to cash in {bonus:0} XP (+20%)"));
+    }
+
+    /// <summary>Steering patch target: instead of the Hoarder's own brain (run from players, attack enemies), go to the goal.</summary>
+    private static bool NavigatePrefix(HoarderNavigator __instance)
+    {
+        try
+        {
+            if (!_active || _charmed == null || !_hasGoal) return true;
+            var mine = _charmed.GetNavigator();
+            if (mine == null || mine.Pointer != __instance.Pointer) return true;
+            var agent = __instance.agent;
+            if (agent == null || !agent.isOnNavMesh) return true;
+            agent.isStopped = false;
+            agent.SetDestination(_goal);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("hoarder-steer", ex, Time.unscaledTime);
+            return true;
+        }
+    }
+
+    private static void InstallSteering()
+    {
+        _steerInstalled = true;
+        const string label = "HoarderNavigator.Navigate() [Hoarder Charm steering]";
+        try
+        {
+            var method = typeof(HoarderNavigator).GetMethod(nameof(HoarderNavigator.Navigate), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
+            if (method == null || !NativeCode.CanPatch(method, label, out var why))
+            {
+                ModLog.Warn($"HoarderCharm: can't patch {label}; the charmed Hoarder keeps its own steering.");
+                return;
+            }
+
+            ModLog.Step($"HoarderCharm: patching {label} ({why})");
+            Plugin.Harmony.Patch(method, prefix: new HarmonyMethod(AccessTools.Method(typeof(HoarderCharm), nameof(NavigatePrefix))));
+            ModLog.Info($"HoarderCharm: installed on {label}.");
+        }
+        catch (Exception ex)
+        {
+            ModLog.Warn($"HoarderCharm: could not patch {label}: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 
     /// <summary>The Hoarder brings its stash to the altar and drops it there, with the altar bonus.</summary>
@@ -117,6 +303,7 @@ internal static class HoarderCharm
         stash.Value = CollectorRules.OrbValue(before, CollectorRules.AltarBonus * 100f);
         _lastDropped = stash.Value;
         hoarder.DropGatheredExperienceRpc();
+        _expectedStash = 0f;
         ModLog.Info(FormattableString.Invariant($"HoarderCharm: cashed in {before:0.#} XP at the altar as {stash.Value:0.#}."));
     }
 
@@ -175,6 +362,11 @@ internal static class HoarderCharm
             _usedThisStage = true;
             _charmed = hoarder;
             _charmedHealth = __instance;
+            _charmedEnemy = hoarder.GetComponent<Enemy>();
+            _savedContactDamage = -1f;
+            _expectedStash = hoarder.gatheredExperience != null ? hoarder.gatheredExperience.Value : 0f;
+            Sent.Clear();
+            KeepHarmless();
             _altar = hoarder.transform.position;
             _nextRenew = Time.unscaledTime + RenewSeconds;
             MakeAltar();
@@ -240,6 +432,17 @@ internal static class HoarderCharm
 
     private static void Reset()
     {
+        if (_charmedEnemy != null && _savedContactDamage >= 0f) _charmedEnemy.contactDamage = _savedContactDamage;
+        _charmedEnemy = null;
+        _savedContactDamage = -1f;
+        _hasGoal = false;
+        _monkeyAttractor = null;
+        Sent.Clear();
+        _expectedStash = 0f;
+        _monkeyLabel?.Destroy();
+        _altarLabel?.Destroy();
+        _monkeyLabel = null;
+        _altarLabel = null;
         _charmed = null;
         _charmedHealth = null;
         _hostWarned = false;
