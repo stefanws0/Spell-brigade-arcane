@@ -110,6 +110,26 @@ public sealed class BirdBrain
     public const float LookAhead = 0.5f;
 
     private float _lastGround = float.NaN;
+    private float _clock;
+    private float _chaseTime;
+    private readonly Dictionary<int, float> _skipped = new();
+
+    /// <summary>After this long chasing one orb without grabbing it, the bird gives up on it.</summary>
+    public const float GiveUpSeconds = 5f;
+
+    /// <summary>A given-up orb is left alone this long.</summary>
+    public const float SkipSeconds = 12f;
+
+    /// <summary>
+    /// The bird has the orb when it is within <see cref="PickupRange"/> sideways and above it by no more than its ground
+    /// clearance plus a margin: it snatches from above even where the ground keeps it from diving all the way down.
+    /// </summary>
+    private bool CanGrab(Vector3 orb)
+    {
+        if (Vector3.Distance(Position, orb + new Vector3(0f, GrabHeight, 0f)) <= PickupRange) return true;
+        var above = Position.Y - orb.Y;
+        return Flat(Position - orb).Length() <= PickupRange && above >= -0.5f && above <= MinClearance + PickupRange;
+    }
 
     /// <summary>How fast it is turning left/right this tick, radians per second (positive = clockwise seen from above).</summary>
     public float YawRate { get; private set; }
@@ -146,6 +166,7 @@ public sealed class BirdBrain
             if (State == BirdState.Fetching) State = _carried.Count > 0 ? BirdState.Returning : BirdState.Idle;
         }
 
+        _clock += dt;
         int? picked = null;
         var delivered = false;
         switch (State)
@@ -153,6 +174,7 @@ public sealed class BirdBrain
             case BirdState.Idle:
                 Loiter(owner, dt);
                 Target = Nearest(Position, owner, orbs);
+                _chaseTime = 0f;
                 if (Target != null) State = BirdState.Fetching;
                 break;
 
@@ -165,11 +187,23 @@ public sealed class BirdBrain
                     break;
                 }
 
+                _chaseTime += dt;
+                if (_chaseTime > GiveUpSeconds || Flat(spot.Value.Position - owner).Length() > SearchRadius * 1.3f)
+                {
+                    // Can't reach it (behind a rock, in a dip the ground clearance keeps it out of): skip it for a while.
+                    _skipped[spot.Value.Key] = _clock + SkipSeconds;
+                    Target = Nearest(Position, owner, orbs);
+                    _chaseTime = 0f;
+                    if (Target == null) State = _carried.Count > 0 ? BirdState.Returning : BirdState.Idle;
+                    break;
+                }
+
                 FlyTo(SwoopPoint(spot.Value.Position, owner), Speed, dt);
-                if (Vector3.Distance(Position, spot.Value.Position + new Vector3(0f, GrabHeight, 0f)) <= PickupRange)
+                if (CanGrab(spot.Value.Position))
                 {
                     picked = spot.Value.Key;
                     _carried.Add(spot.Value.Key);
+                    _chaseTime = 0f;
                     Target = _carried.Count < Capacity ? Nearest(Position, owner, orbs) : null;
                     if (Target == null) State = BirdState.Returning;
                 }
@@ -179,7 +213,7 @@ public sealed class BirdBrain
             case BirdState.Returning:
                 var home = owner + new Vector3(0f, Height * 0.5f, 0f);
                 FlyTo(home, Speed, dt, Speed * 0.75f); // the wizard keeps moving: hand over on the fly
-                if (Vector3.Distance(Position, home) <= DeliverRange)
+                if (Vector3.Distance(Position, home) <= DeliverRange || (Flat(Position - home).Length() <= DeliverRange && System.MathF.Abs(Position.Y - home.Y) <= 4f))
                 {
                     delivered = _carried.Count > 0;
                     _carried.Clear();
@@ -357,6 +391,7 @@ public sealed class BirdBrain
         foreach (var orb in orbs)
         {
             if (_carried.Contains(orb.Key)) continue;
+            if (_skipped.TryGetValue(orb.Key, out var until) && until > _clock) continue;
             var fromOwner = Flat(orb.Position - owner).Length();
             if (fromOwner < MinOrbDistance || fromOwner > SearchRadius) continue;
             var d = Vector3.Distance(from, orb.Position);

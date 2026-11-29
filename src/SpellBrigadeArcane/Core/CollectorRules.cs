@@ -33,4 +33,15 @@ public static class CollectorRules
         var value = baseValue * (1f + percent / 100f);
         return float.IsFinite(value) ? value : baseValue;
     }
+
+    /// <summary>
+    /// Which of the game's orb looks the bird's load shows, as a rank (1 small/blue, 2 medium/purple, 3 big/pink): one
+    /// orb is a small blue, two make a purple, three a pink, and it never shows less than the biggest orb it holds.
+    /// -1 when it carries nothing.
+    /// </summary>
+    public static int CarryRank(int count, int biggestCarriedRank)
+    {
+        if (count <= 0) return -1;
+        return Math.Clamp(Math.Max(count, biggestCarriedRank), 1, 3);
+    }
 }

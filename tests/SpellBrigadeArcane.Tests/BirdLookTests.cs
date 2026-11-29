@@ -1,6 +1,7 @@
 namespace SpellBrigadeArcane.Tests;
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using SpellBrigadeArcane.Core;
@@ -265,5 +266,64 @@ public class BirdGroundTests
             bird.Tick(Dt, Vector3.Zero, orbs);
             Assert.True(bird.Position.Y >= 2f - 0.001f);
         }
+    }
+}
+
+public class CarryRankTests
+{
+    [Theory]
+    [InlineData(0, 0, -1)]
+    [InlineData(1, 1, 1)]
+    [InlineData(2, 1, 2)]
+    [InlineData(3, 1, 3)]
+    [InlineData(1, 3, 3)]
+    [InlineData(1, 0, 1)]
+    [InlineData(5, 1, 3)]
+    public void FewBluesMakeAPurpleThenAPink(int count, int biggest, int rank) => Assert.Equal(rank, CollectorRules.CarryRank(count, biggest));
+}
+
+public class BirdUnstuckTests
+{
+    private const float Dt = 1f / 60f;
+
+    [Fact]
+    public void GivesUpOnAnOrbItCannotReachAndComesBack()
+    {
+        // A "rock": the ground is 5 m high in a 3 m box around the orb, which lies at 0 in a crack of it.
+        float Ground(float x, float z) => MathF.Abs(x - 10f) < 3f && MathF.Abs(z) < 3f ? 5f : 0f;
+        var bird = new BirdBrain(new Vector3(0f, BirdBrain.Height, 0f)) { Ground = (x, z) => Ground(x, z), MinClearance = 0.9f };
+        var orbs = new List<OrbSpot> { new(1, new Vector3(10f, 0f, 0f)), new(2, new Vector3(-8f, 0f, 0f)) };
+        var got2 = false;
+        for (var i = 0; i < 60 * 20 && !got2; i++)
+        {
+            var step = bird.Tick(Dt, Vector3.Zero, orbs);
+            if (step.Picked == 2) got2 = true;
+        }
+
+        Assert.True(got2, "it should give up on the stuck orb and fetch the other one");
+    }
+
+    [Fact]
+    public void GrabsFromAboveWhenTheGroundKeepsItHigh()
+    {
+        // Ground sampled 1 m above the orb (a ledge): the bird can't dive to it but still snatches it from above.
+        var bird = new BirdBrain(new Vector3(0f, BirdBrain.Height, 0f)) { Ground = (x, z) => 1f, MinClearance = 0.9f };
+        var orbs = new List<OrbSpot> { new(1, new Vector3(8f, 0f, 0f)) };
+        var picked = false;
+        for (var i = 0; i < 60 * 6 && !picked; i++) picked = bird.Tick(Dt, Vector3.Zero, orbs).Picked == 1;
+        Assert.True(picked);
+    }
+
+    [Fact]
+    public void DropsATargetWhenTheWizardRunsFarAway()
+    {
+        var bird = new BirdBrain(new Vector3(0f, BirdBrain.Height, 0f));
+        var orbs = new List<OrbSpot> { new(1, new Vector3(20f, 0f, 0f)) };
+        bird.Tick(Dt, Vector3.Zero, orbs);
+        Assert.Equal(BirdState.Fetching, bird.State);
+        var owner = new Vector3(-30f, 0f, 0f); // ran off: the orb is now 50 m from the wizard
+        bird.Tick(Dt, owner, orbs);
+        bird.Tick(Dt, owner, orbs);
+        Assert.NotEqual(BirdState.Fetching, bird.State);
     }
 }

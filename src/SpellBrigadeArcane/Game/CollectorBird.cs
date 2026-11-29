@@ -24,7 +24,6 @@ internal static class CollectorBird
     private const float GlideAngle = 6f; // wings held just above level in a glide
     private const float MaxPitch = 30f;
     private const float PoseSmoothing = 10f;
-    private const float BundleSize = 1.6f; // the claw glow at one orb, relative to an orb
     private const float BundleDrop = -0.35f; // how far below the bird's centre it hangs
     private const float GroundSearch = 8f;
     private const float CarrySwell = 0.35f; // +35% size when full
@@ -43,8 +42,12 @@ internal static class CollectorBird
     private static Transform? _pose; // banks and pitches inside the bird, which only turns to its heading
     private static Transform? _body; // the model: Meshy mesh or orb-look parts
     private static readonly List<ExperienceOrb> HiddenOrbs = new(); // carried orbs ride inside the bird, out of sight
-    private static Transform? _bundle; // one orb glow in the bird's claws that grows with what it carries
-    private static Vector3 _bundleBase = Vector3.one;
+    private static Transform? _bundle; // the game's own orb look in the bird's claws: blue, then purple, then pink
+    private static int _bundleRank = -1;
+    private static int _bundleLookRank = -1;
+    private static GameObject? _lookHolder; // hidden copies of each orb size's look, taken from orbs on the map
+    private static readonly Dictionary<int, Transform> OrbLooks = new();
+    private static readonly Dictionary<int, Vector3> OrbLookSizes = new();
     private static float _fullness; // 0 empty .. 1 full, smoothed: drives the bird's swell and gold tint
     private static int _stage;
     private static int _modelStage;
@@ -138,6 +141,7 @@ internal static class CollectorBird
             var orb = all[i];
             if (orb == null) continue;
             var key = orb.GetInstanceID();
+            RememberLook(orb);
             var isCarried = carried != null && carried.Contains(key);
             if (!isCarried && (!orb.IsReadyToBeAttracted || !orb.IsNotBeingAttracted)) continue;
             seen.Add(key);
@@ -231,10 +235,6 @@ internal static class CollectorBird
             _body = body;
         }
 
-        _bundleBase = template.visual.localScale;
-        _bundle = MakePart(template.visual, bird.transform, new Vector3(0f, BundleDrop, 0.1f), Vector3.one);
-        _bundle.name = "ARC_BirdBundle";
-        _bundle.gameObject.SetActive(false);
         _bird = bird;
         ModLog.Info($"CollectorBird: the Collector's stage {_stage} bird is out ({(_meshModel ? "your model" : "orb look; put bird-1.obj etc. in plugins/SpellBrigadeArcane/birds for a real model")}).");
         return true;
@@ -318,17 +318,27 @@ internal static class CollectorBird
         if (_pose != null) _pose.localScale = Vector3.one * (CollectorRules.StageScale(_stage) * (1f + CarrySwell * _fullness + pulse));
         if (_meshModel) BirdModels.Tint(Color.Lerp(Color.white, FullTint, _fullness), FullGlow * _fullness);
 
-        // The load itself: a single orb glow in its claws, bigger with each orb (not a stack), pulsing.
-        if (_bundle != null)
+        // The load itself: one of the game's own orbs in its claws, at its real size. One orb shows a small blue, two a
+        // purple, three a pink (and never less than the biggest orb it holds), like the game's orbs growing with XP.
+        var rank = CollectorRules.CarryRank(count, BiggestCarriedRank());
+        if (rank != _bundleRank)
         {
-            var show = count > 0 || _fullness > 0.05f;
-            if (_bundle.gameObject.activeSelf != show) _bundle.gameObject.SetActive(show);
-            if (show)
+            if (_bundle != null) Object.Destroy(_bundle.gameObject);
+            _bundle = null;
+            _bundleRank = rank;
+            var look = LookFor(rank);
+            if (look != null && _bird != null)
             {
-                var size = BundleSize * (0.6f + 0.4f * Math.Max(count, 1)) * (1f + 0.12f * Mathf.Sin(now * 8f));
-                _bundle.localScale = _bundleBase * (size * CollectorRules.StageScale(_stage));
-                _bundle.localPosition = new Vector3(0f, BundleDrop * CollectorRules.StageScale(_stage), 0.1f);
+                _bundle = Object.Instantiate(look.gameObject, _bird.transform, false).transform;
+                _bundle.name = "ARC_BirdBundle";
+                _bundle.gameObject.SetActive(true);
             }
+        }
+
+        if (_bundle != null && OrbLookSizes.TryGetValue(_bundleLookRank, out var real))
+        {
+            _bundle.localScale = real * (1f + 0.08f * Mathf.Sin(now * 8f));
+            _bundle.localPosition = new Vector3(0f, BundleDrop * CollectorRules.StageScale(_stage), 0.1f);
         }
     }
 
@@ -361,6 +371,64 @@ internal static class CollectorBird
         if (orb != null && orb.visual != null) orb.visual.gameObject.SetActive(true);
     }
 
+    /// <summary>The game's orb sizes as ranks by worth: tiny 0, small (blue) 1, medium (purple) 2, big (pink) 3.</summary>
+    private static int Rank(XPOrbSize size) => size switch
+    {
+        XPOrbSize.Tiny => 0,
+        XPOrbSize.Small => 1,
+        XPOrbSize.Medium => 2,
+        _ => 3,
+    };
+
+    private static int BiggestCarriedRank()
+    {
+        var best = 0;
+        if (_brain == null) return best;
+        foreach (var key in _brain.Carried)
+            if (OrbsByKey.TryGetValue(key, out var orb) && orb != null) best = Math.Max(best, Rank(orb.size));
+        return best;
+    }
+
+    /// <summary>Keeps one hidden copy of each orb size's look the first time such an orb is on the map.</summary>
+    private static void RememberLook(ExperienceOrb orb)
+    {
+        var rank = Rank(orb.size);
+        if (OrbLooks.ContainsKey(rank) || orb.visual == null || !orb.IsReadyToBeAttracted) return; // after its drop animation, at full size
+        if (_lookHolder == null)
+        {
+            _lookHolder = new GameObject("ARC_OrbLooks");
+            Object.DontDestroyOnLoad(_lookHolder);
+            _lookHolder.SetActive(false); // the copies never show here
+        }
+
+        var copy = MakePart(orb.visual, _lookHolder.transform, Vector3.zero, Vector3.one);
+        copy.name = $"ARC_OrbLook_{orb.size}";
+        OrbLooks[rank] = copy;
+        OrbLookSizes[rank] = orb.visual.lossyScale; // its real size in the world
+        ModLog.InfoOnce($"orb-look-{rank}", $"CollectorBird: learned the {orb.size} orb's look (rank {rank}).");
+    }
+
+    /// <summary>The look for a rank, or the nearest one known (smaller first).</summary>
+    private static Transform? LookFor(int rank)
+    {
+        if (rank < 0) return null;
+        for (var r = rank; r >= 0; r--)
+            if (OrbLooks.TryGetValue(r, out var look) && look != null)
+            {
+                _bundleLookRank = r;
+                return look;
+            }
+
+        for (var r = rank + 1; r <= 3; r++)
+            if (OrbLooks.TryGetValue(r, out var look) && look != null)
+            {
+                _bundleLookRank = r;
+                return look;
+            }
+
+        return null;
+    }
+
     private static void Hide()
     {
         if (_bird != null) _bird.SetActive(false);
@@ -378,6 +446,7 @@ internal static class CollectorBird
         _pose = null;
         _body = null;
         _bundle = null;
+        _bundleRank = -1;
         foreach (var orb in new List<ExperienceOrb>(HiddenOrbs)) Reveal(orb); // let go of carried orbs, visible again
         HiddenOrbs.Clear();
         _fullness = 0f;
