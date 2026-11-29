@@ -29,6 +29,18 @@ public readonly record struct BirdStep(int? Picked, bool Delivered);
 public sealed class BirdBrain
 {
     public const float Speed = 14f;
+
+    /// <summary>How fast the bird changes velocity (units/s²): it turns in curves instead of snapping.</summary>
+    public const float Acceleration = 38f;
+
+    /// <summary>Within this distance of where it is going the bird slows down to land on it.</summary>
+    public const float SlowRadius = 3f;
+
+    /// <summary>The bird cruises at <see cref="Height"/> and only dives in this last stretch (ground distance) to an orb.</summary>
+    public const float SwoopDistance = 6f;
+
+    /// <summary>How far above an orb the bird's body is when it grabs it.</summary>
+    public const float GrabHeight = 0.4f;
     public const float PickupRange = 1.2f;
     public const float DeliverRange = 2.5f;
     public const float SearchRadius = 22f;
@@ -60,6 +72,9 @@ public sealed class BirdBrain
 
     public Vector3 Position { get; private set; }
 
+    /// <summary>Current velocity, for the game layer to bank and flap with.</summary>
+    public Vector3 Velocity { get; private set; }
+
     public int? Target { get; private set; }
 
     public IReadOnlyList<int> Carried => _carried;
@@ -81,6 +96,7 @@ public sealed class BirdBrain
         if (Vector3.Distance(Position, owner) > LeashDistance)
         {
             Position = owner + new Vector3(0f, Height, 0f);
+            Velocity = Vector3.Zero;
             Target = null;
             if (State == BirdState.Fetching) State = _carried.Count > 0 ? BirdState.Returning : BirdState.Idle;
         }
@@ -106,8 +122,8 @@ public sealed class BirdBrain
                     break;
                 }
 
-                MoveTowards(spot.Value.Position, dt);
-                if (Vector3.Distance(Position, spot.Value.Position) <= PickupRange)
+                MoveTowards(SwoopPoint(spot.Value.Position, owner), dt);
+                if (Vector3.Distance(Position, spot.Value.Position + new Vector3(0f, GrabHeight, 0f)) <= PickupRange)
                 {
                     picked = spot.Value.Key;
                     _carried.Add(spot.Value.Key);
@@ -133,12 +149,34 @@ public sealed class BirdBrain
         return new BirdStep(picked, delivered);
     }
 
+    /// <summary>Where to aim for an orb: straight above it at cruise height while far, diving down to it in the last stretch.</summary>
+    private Vector3 SwoopPoint(Vector3 orb, Vector3 owner)
+    {
+        var flat = Flat(orb - Position).Length();
+        var low = orb.Y + GrabHeight;
+        var high = System.MathF.Max(low, owner.Y + Height);
+        var t = System.Math.Clamp(flat / SwoopDistance, 0f, 1f);
+        return new Vector3(orb.X, low + (high - low) * t, orb.Z);
+    }
+
+    /// <summary>Steers like a flier: the velocity turns towards the goal at <see cref="Acceleration"/>, easing off close to it.</summary>
     private void MoveTowards(Vector3 target, float dt)
     {
         var delta = target - Position;
         var distance = delta.Length();
-        var step = Speed * dt;
-        Position = distance <= step || distance <= 0f ? target : Position + delta / distance * step;
+        if (distance <= 0.0001f)
+        {
+            Velocity = Vector3.Zero;
+            return;
+        }
+
+        var desired = delta / distance * (Speed * System.MathF.Min(1f, distance / SlowRadius));
+        var change = desired - Velocity;
+        var maxChange = Acceleration * dt;
+        var changeLength = change.Length();
+        Velocity = changeLength <= maxChange ? desired : Velocity + change / changeLength * maxChange;
+        var move = Velocity * dt;
+        Position = move.Length() >= distance ? target : Position + move;
     }
 
     private static OrbSpot? Find(IReadOnlyList<OrbSpot> orbs, int? key)

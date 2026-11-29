@@ -1,0 +1,131 @@
+namespace SpellBrigadeArcane.Tests;
+
+using System;
+using System.Linq;
+using System.Numerics;
+using SpellBrigadeArcane.Core;
+using Xunit;
+
+public class ObjModelTests
+{
+    private const string Quad = """
+        # a 2x1 quad in the XY plane
+        v 0 0 0
+        v 2 0 0
+        v 2 1 0
+        v 0 1 0
+        vt 0 0
+        vt 1 0
+        vt 1 1
+        vt 0 1
+        vn 0 0 1
+        f 1/1/1 2/2/1 3/3/1 4/4/1
+        """;
+
+    [Fact]
+    public void QuadBecomesTwoTrianglesWithFourVertices()
+    {
+        var model = ObjModel.Parse(Quad);
+        Assert.Equal(4, model.Vertices.Length);
+        Assert.Equal(6, model.Triangles.Length);
+        Assert.Equal(4, model.Uvs.Length);
+        Assert.Equal(4, model.Normals.Length);
+    }
+
+    [Fact]
+    public void CentredAndLargestSideIsOne()
+    {
+        var model = ObjModel.Parse(Quad);
+        Assert.Equal(1f, model.Size.X, 3);
+        Assert.Equal(0.5f, model.Size.Y, 3);
+        var min = model.Vertices.Aggregate(new Vector3(float.MaxValue), Vector3.Min);
+        var max = model.Vertices.Aggregate(new Vector3(float.MinValue), Vector3.Max);
+        Assert.Equal(Vector3.Zero, (min + max) / 2f);
+    }
+
+    [Fact]
+    public void MirrorsXAndReversesWindingForUnity()
+    {
+        var model = ObjModel.Parse("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        Assert.True(model.Vertices[1].X < model.Vertices[0].X); // x = 1 became the smallest x
+        Assert.Equal(new[] { 0, 2, 1 }, model.Triangles);
+        Assert.Empty(model.Normals);
+    }
+
+    [Fact]
+    public void NegativeIndicesCountFromTheEnd()
+    {
+        var model = ObjModel.Parse("v 0 0 0\nv 1 0 0\nv 0 1 0\nf -3 -2 -1\n");
+        Assert.Equal(3, model.Triangles.Length);
+    }
+
+    [Fact]
+    public void SharedCornersAreReused()
+    {
+        var model = ObjModel.Parse("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3\nf 2 4 3\n");
+        Assert.Equal(4, model.Vertices.Length);
+        Assert.Equal(6, model.Triangles.Length);
+    }
+
+    [Fact]
+    public void NoFacesThrows() => Assert.Throws<FormatException>(() => ObjModel.Parse("v 0 0 0\n"));
+}
+
+public class BirdStageTests
+{
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    [InlineData(3, 2)]
+    [InlineData(4, 2)]
+    [InlineData(5, 3)]
+    [InlineData(6, 3)]
+    public void StageFollowsLevel(int level, int stage) => Assert.Equal(stage, CollectorRules.Stage(level));
+
+    [Fact]
+    public void BirdGrowsWithStage()
+    {
+        Assert.True(CollectorRules.StageScale(2) > CollectorRules.StageScale(1));
+        Assert.True(CollectorRules.StageScale(3) > CollectorRules.StageScale(2));
+    }
+}
+
+public class BirdFlightTests
+{
+    private const float Dt = 1f / 60f;
+
+    [Fact]
+    public void CruisesHighWhileFarAndDivesNearTheOrb()
+    {
+        var bird = new BirdBrain(new Vector3(0f, BirdBrain.Height, 0f));
+        var orbs = new[] { new OrbSpot(1, new Vector3(18f, 0f, 0f)) };
+        var maxHeightFar = 0f;
+        var minHeight = float.MaxValue;
+        for (var i = 0; i < 600 && bird.Carried.Count == 0; i++)
+        {
+            bird.Tick(Dt, Vector3.Zero, orbs);
+            var flat = MathF.Abs(18f - bird.Position.X);
+            if (flat > BirdBrain.SwoopDistance + 2f && i > 30) maxHeightFar = MathF.Max(maxHeightFar, bird.Position.Y);
+            minHeight = MathF.Min(minHeight, bird.Position.Y);
+        }
+
+        Assert.Single(bird.Carried);
+        Assert.True(maxHeightFar >= BirdBrain.Height - 0.5f, $"far away it should cruise near {BirdBrain.Height}, was {maxHeightFar}");
+        Assert.True(minHeight <= BirdBrain.GrabHeight + BirdBrain.PickupRange, $"it should dive to the orb, lowest was {minHeight}");
+    }
+
+    [Fact]
+    public void VelocityChangesGradually()
+    {
+        var bird = new BirdBrain(new Vector3(0f, BirdBrain.Height, 0f));
+        var orbs = new[] { new OrbSpot(1, new Vector3(-15f, 0f, 0f)) };
+        var previous = bird.Velocity;
+        for (var i = 0; i < 120; i++)
+        {
+            bird.Tick(Dt, Vector3.Zero, orbs);
+            Assert.True((bird.Velocity - previous).Length() <= BirdBrain.Acceleration * Dt + 0.001f);
+            previous = bird.Velocity;
+        }
+    }
+}

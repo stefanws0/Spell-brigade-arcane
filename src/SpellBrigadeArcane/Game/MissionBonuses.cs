@@ -43,6 +43,9 @@ internal static class MissionBonuses
     /// <summary>Orbs the bird carries per trip this mission.</summary>
     public static int CollectorCapacity { get; private set; }
 
+    /// <summary>The Collector's level this mission (0-6), for the bird's look stage.</summary>
+    public static int CollectorLevel { get; private set; }
+
     /// <summary>The Collector's Mastery (Hoarder Charm) is owned this mission.</summary>
     public static bool HoarderCharmActive { get; private set; }
 
@@ -111,6 +114,7 @@ internal static class MissionBonuses
         var collectorLevel = levelOf(ArcaneId.Collector);
         CollectorActive = collectorLevel > 0;
         CollectorCapacity = CollectorRules.Capacity(collectorLevel);
+        CollectorLevel = collectorLevel;
         HoarderCharmActive = ArcaneState.Def(ArcaneId.Collector).HasMastery(collectorLevel);
         CollectorOrbPercent = RunBonuses.ModStat(ArcaneState.Defs, levelOf, CollectorRules.OrbValueStat);
 
@@ -262,6 +266,7 @@ internal static class MissionBonuses
         LongShotActive = false;
         CollectorActive = false;
         CollectorCapacity = 0;
+        CollectorLevel = 0;
         HoarderCharmActive = false;
         CollectorOrbPercent = 0f;
         SpellsDone.Clear();

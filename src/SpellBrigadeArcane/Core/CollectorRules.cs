@@ -17,6 +17,12 @@ public static class CollectorRules
     /// <summary>Orbs the bird carries per trip at a Collector level: 1 at levels 1-2, 2 at 3-4, 3 from level 5 on; 0 without the enchantment.</summary>
     public static int Capacity(int level) => level <= 0 ? 0 : System.Math.Min(3, 1 + (level - 1) / 2);
 
+    /// <summary>The bird's look stage at a Collector level, in step with its capacity: 1 at levels 1-2, 2 at 3-4, 3 from 5 on.</summary>
+    public static int Stage(int level) => Math.Max(1, Capacity(level));
+
+    /// <summary>How big the bird is at a stage (1, 2 or 3).</summary>
+    public static float StageScale(int stage) => stage switch { <= 1 => 1f, 2 => 1.3f, _ => 1.6f };
+
     /// <summary>
     /// An orb's XP after the Collector's level bonus (<paramref name="percent"/>, e.g. 25 for +25%). Bad input (negative,
     /// NaN, infinite) leaves the value unchanged.

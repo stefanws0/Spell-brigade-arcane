@@ -19,6 +19,9 @@ internal static class CollectorBird
     private const float WingFlapSpeed = 14f;
     private const float WingFlapAngle = 40f;
     private const float BodyScale = 1.6f;
+    private const float MaxBank = 40f; // degrees of roll in a hard turn
+    private const float MaxPitch = 30f;
+    private const float PoseSmoothing = 8f;
 
     private static readonly List<OrbSpot> Spots = new();
     private static readonly Dictionary<int, ExperienceOrb> OrbsByKey = new();
@@ -27,6 +30,16 @@ internal static class CollectorBird
     private static GameObject? _bird;
     private static Transform? _leftWing;
     private static Transform? _rightWing;
+    private static Transform? _pose; // banks and pitches inside the bird, which only turns to its heading
+    private static Transform? _body; // the model: Meshy mesh or orb-look parts
+    private static readonly List<Transform> CarryGlows = new();
+    private static int _stage;
+    private static Vector3 _glowBase = Vector3.one;
+    private static bool _meshModel;
+    private static float _heading;
+    private static float _bank;
+    private static float _pitch;
+    private static float _flapPhase;
     private static ExperienceOrbAttractor? _attractor;
     private static ICanAttractExperience? _attractorTarget;
     private static int _fetched;
@@ -71,14 +84,12 @@ internal static class CollectorBird
         foreach (var key in new List<int>(brain.Carried))
             if (!OrbsByKey.ContainsKey(key)) brain.Lost(key); // collected by a teammate or destroyed
 
-        var step = brain.Tick(Time.deltaTime, ToNumerics(owner), Spots);
+        var dt = Time.deltaTime;
+        var step = brain.Tick(dt, ToNumerics(owner), Spots);
         var position = ToUnity(brain.Position);
-        var previous = _bird.transform.position;
         _bird.transform.position = position;
-        var heading = position - previous;
-        heading.y = 0f;
-        if (heading.sqrMagnitude > 0.0001f) _bird.transform.rotation = Quaternion.LookRotation(heading.normalized, Vector3.up);
-        Flap(now);
+        Pose(ToUnity(brain.Velocity), dt, brain.Carried.Count > 0);
+        ShowCarried(brain.Carried.Count, now);
 
         if (step.Picked != null) _fetched++;
         for (var i = 0; i < brain.Carried.Count; i++)
@@ -170,26 +181,64 @@ internal static class CollectorBird
             }
         }
 
-        if (template == null) return false;
-        ModLog.Step("CollectorBird: making the bird from an orb's look");
+        if (template == null) return false; // the carry glows (and the fallback bird) copy an orb's look
+        _stage = CollectorRules.Stage(MissionBonuses.CollectorLevel);
+        ModLog.Step($"CollectorBird: making the stage {_stage} bird");
         var bird = new GameObject("ARC_CollectorBird");
         Object.DontDestroyOnLoad(bird);
-        var bodyPart = MakePart(template.visual, bird.transform, Vector3.zero, new Vector3(BodyScale, BodyScale * 0.8f, BodyScale * 1.3f));
-        _leftWing = MakePart(template.visual, bird.transform, new Vector3(-0.55f, 0.1f, 0f), new Vector3(1.4f, 0.15f, 0.7f));
-        _rightWing = MakePart(template.visual, bird.transform, new Vector3(0.55f, 0.1f, 0f), new Vector3(1.4f, 0.15f, 0.7f));
-        if (bodyPart == null)
+        var pose = new GameObject("ARC_BirdPose").transform;
+        pose.SetParent(bird.transform, false);
+        pose.localScale = Vector3.one * CollectorRules.StageScale(_stage);
+        _pose = pose;
+
+        var model = BirdModels.Make(_stage, MissionBonuses.Identity?.currentGameplayPlayer);
+        if (model != null)
         {
-            Object.Destroy(bird);
-            return false;
+            _meshModel = true;
+            model.SetParent(pose, false);
+            model.localRotation = Quaternion.Euler(0f, ModConfig.BirdYaw.Value, 0f);
+            _body = model;
+        }
+        else
+        {
+            _meshModel = false;
+            var body = new GameObject("ARC_BirdBody").transform;
+            body.SetParent(pose, false);
+            MakePart(template.visual, body, Vector3.zero, new Vector3(BodyScale, BodyScale * 0.8f, BodyScale * 1.3f));
+            MakePart(template.visual, body, new Vector3(0f, 0.12f, 0.75f), new Vector3(0.7f, 0.7f, 0.7f)); // head
+            MakePart(template.visual, body, new Vector3(0f, 0f, -0.8f), new Vector3(0.9f, 0.12f, 0.8f)); // tail
+            _leftWing = MakeWing(template.visual, body, -1f);
+            _rightWing = MakeWing(template.visual, body, 1f);
+            _body = body;
+        }
+
+        CarryGlows.Clear();
+        _glowBase = template.visual.localScale * 1.4f;
+        for (var i = 0; i < BirdBrain.MaxCapacity; i++)
+        {
+            var glow = MakePart(template.visual, bird.transform, new Vector3(0f, CarryOffset - 0.4f * i, 0f), Vector3.one * 1.4f);
+            glow.name = "ARC_BirdCarryGlow";
+            glow.gameObject.SetActive(false);
+            CarryGlows.Add(glow);
         }
 
         _bird = bird;
-        ModLog.Info("CollectorBird: the Collector's bird is out.");
+        ModLog.Info($"CollectorBird: the Collector's stage {_stage} bird is out ({(_meshModel ? "your model" : "orb look; put bird-1.obj etc. in plugins/SpellBrigadeArcane/birds for a real model")}).");
         return true;
     }
 
+    /// <summary>A wing that pivots at the body: the visible part sits out to the side of an empty hinge.</summary>
+    private static Transform MakeWing(Transform visual, Transform body, float side)
+    {
+        var hinge = new GameObject("ARC_BirdWing").transform;
+        hinge.SetParent(body, false);
+        hinge.localPosition = new Vector3(0.35f * side, 0.15f, 0f);
+        MakePart(visual, hinge, new Vector3(0.6f * side, 0f, 0f), new Vector3(1.5f, 0.12f, 0.75f));
+        return hinge;
+    }
+
     /// <summary>A copy of the orb's visual (its renderers only), placed and scaled as one part of the bird.</summary>
-    private static Transform? MakePart(Transform visual, Transform parent, Vector3 offset, Vector3 scale)
+    private static Transform MakePart(Transform visual, Transform parent, Vector3 offset, Vector3 scale)
     {
         var part = Object.Instantiate(visual.gameObject, parent, false);
         part.name = "ARC_BirdPart";
@@ -203,11 +252,63 @@ internal static class CollectorBird
         return part.transform;
     }
 
-    private static void Flap(float now)
+    /// <summary>
+    /// Turns the bird to where it flies, banks it into turns and pitches it up or down with its climb, all smoothed.
+    /// Wings beat fast when climbing or carrying, slowly when cruising, and are held still in a dive (a glide).
+    /// </summary>
+    private static void Pose(Vector3 velocity, float dt, bool carrying)
     {
-        var angle = Mathf.Sin(now * WingFlapSpeed) * WingFlapAngle;
-        if (_leftWing != null) _leftWing.localRotation = Quaternion.Euler(0f, 0f, angle);
-        if (_rightWing != null) _rightWing.localRotation = Quaternion.Euler(0f, 0f, -angle);
+        if (_bird == null || _pose == null || !(dt > 0f)) return;
+        var flat = new Vector3(velocity.x, 0f, velocity.z);
+        var speed = flat.magnitude;
+        var turnRate = 0f;
+        if (speed > 0.3f)
+        {
+            var heading = Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg;
+            turnRate = Mathf.DeltaAngle(_heading, heading) / dt;
+            _heading = Mathf.LerpAngle(_heading, heading, 1f - Mathf.Exp(-PoseSmoothing * 1.5f * dt));
+        }
+
+        _bird.transform.rotation = Quaternion.Euler(0f, _heading, 0f);
+        var smoothing = 1f - Mathf.Exp(-PoseSmoothing * dt);
+        var targetBank = Mathf.Clamp(-turnRate * 0.25f, -MaxBank, MaxBank);
+        var targetPitch = speed > 0.3f || Mathf.Abs(velocity.y) > 0.3f
+            ? Mathf.Clamp(-Mathf.Atan2(velocity.y, Mathf.Max(speed, 0.5f)) * Mathf.Rad2Deg, -MaxPitch, MaxPitch)
+            : 0f;
+        _bank = Mathf.Lerp(_bank, targetBank, smoothing);
+        _pitch = Mathf.Lerp(_pitch, targetPitch, smoothing);
+        _pose.localRotation = Quaternion.Euler(_pitch, 0f, _bank);
+
+        var diving = velocity.y < -2f;
+        var climbing = velocity.y > 1f;
+        var beat = diving ? 0f : climbing || carrying ? WingFlapSpeed * 1.4f : WingFlapSpeed * (speed > 4f ? 0.8f : 1f);
+        _flapPhase += beat * dt;
+        var angle = diving ? -WingFlapAngle * 0.35f : Mathf.Sin(_flapPhase) * WingFlapAngle;
+        if (_leftWing != null) _leftWing.localRotation = Quaternion.Euler(0f, 0f, -angle);
+        if (_rightWing != null) _rightWing.localRotation = Quaternion.Euler(0f, 0f, angle);
+
+        // A model without separate wings still breathes with the wingbeat and bobs a little.
+        if (_meshModel && _body != null)
+        {
+            var pulse = diving ? 0f : Mathf.Sin(_flapPhase);
+            _body.localPosition = new Vector3(0f, pulse * 0.08f, 0f);
+            _body.localScale = new Vector3(1f + pulse * 0.05f, 1f - pulse * 0.04f, 1f);
+        }
+    }
+
+    /// <summary>One bright glow under the bird per carried orb, pulsing, so you can see at a glance that it has orbs.</summary>
+    private static void ShowCarried(int count, float now)
+    {
+        for (var i = 0; i < CarryGlows.Count; i++)
+        {
+            var glow = CarryGlows[i];
+            if (glow == null) continue;
+            var on = i < count;
+            if (glow.gameObject.activeSelf != on) glow.gameObject.SetActive(on);
+            if (!on) continue;
+            var pulse = 1f + 0.2f * Mathf.Sin(now * 9f + i);
+            glow.localScale = _glowBase * (pulse * CollectorRules.StageScale(_stage));
+        }
     }
 
     private static void Hide()
@@ -224,6 +325,9 @@ internal static class CollectorBird
         _bird = null;
         _leftWing = null;
         _rightWing = null;
+        _pose = null;
+        _body = null;
+        CarryGlows.Clear();
         _brain = null;
         _attractor = null;
         _attractorTarget = null;
