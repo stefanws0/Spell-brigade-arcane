@@ -12,7 +12,7 @@ using System.Numerics;
 public sealed class WingFlap
 {
     /// <summary>The shoulder sits at this share of the half wingspan.</summary>
-    public const float ShoulderShare = 0.36f;
+    public const float ShoulderShare = 0.33f;
 
     /// <summary>The bend fades in over this share of the half wingspan past the shoulder.</summary>
     public const float BlendShare = 0.18f;

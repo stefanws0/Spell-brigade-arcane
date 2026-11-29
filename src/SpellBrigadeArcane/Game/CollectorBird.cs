@@ -17,7 +17,7 @@ internal static class CollectorBird
 {
     private const float CarryOffset = 0f; // carried orbs ride (hidden) inside the bird
     private const float WingFlapSpeed = 11f;
-    private const float WingFlapAngle = 40f;
+    private const float WingFlapAngle = 60f;
     private const float BodyScale = 1.6f;
     private const float MaxBank = 55f; // degrees of roll in the hardest turn
     private const float Gravity = 9.81f;
@@ -27,7 +27,7 @@ internal static class CollectorBird
     private const float CarrySwell = 0.35f; // +35% size when full
     private static readonly Color FullTint = new(1f, 0.8f, 0.3f); // warm orb gold
     private static readonly Color FullGlow = new(0.6f, 0.45f, 0.1f);
-    private const float MeshFlapScale = 1.1f; // the bent model's wingbeat, relative to the orb bird's
+    private const float MeshFlapScale = 1.15f; // the bent model's wingbeat, relative to the orb bird's
     private const float MeshFlapLift = 5f; // wings rest slightly raised
 
     private static readonly List<OrbSpot> Spots = new();
@@ -278,7 +278,7 @@ internal static class CollectorBird
         _effort = Mathf.Lerp(_effort, effort, 1f - Mathf.Exp(-4f * dt));
         _flapWeight = Mathf.MoveTowards(_flapWeight, _effort > 0.08f ? 1f : 0f, dt * 2.5f); // ease into and out of a glide
         _flapPhase += WingFlapSpeed * (0.7f + 0.6f * _effort) * dt;
-        var amplitude = WingFlapAngle * (0.45f + 0.55f * _effort);
+        var amplitude = WingFlapAngle * (0.7f + 0.3f * _effort);
 
         // A quick downstroke and a slower upstroke, like a real wingbeat.
         var wave = Mathf.Sin(_flapPhase) + 0.25f * Mathf.Sin(2f * _flapPhase);
