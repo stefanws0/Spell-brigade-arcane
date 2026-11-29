@@ -31,11 +31,25 @@ public sealed class LoadResult
 public static class LoadRules
 {
     /// <param name="currentStamp">The game's lastClearedSaveTimeStamp ticks; 0 or less means unknown (never a reset).</param>
-    public static LoadResult Decide(IReadOnlyList<EnchantmentDef> defs, SaveData data, long currentStamp)
+    /// <param name="currentLevelsBought">
+    /// Enchantment levels the game's save has bought now; negative means unknown. A changed stamp alone is not a reset:
+    /// game updates re-stamp the save too (1.3.0 did). It only counts as one when the bought levels went down (or, for
+    /// saves that didn't record them, are zero). Unknown keeps the old rule: any stamp change is a reset.
+    /// </param>
+    public static LoadResult Decide(IReadOnlyList<EnchantmentDef> defs, SaveData data, long currentStamp, int currentLevelsBought = -1)
     {
         var known = currentStamp > 0;
-        var reset = known && data.IsFromAnotherGameSave(currentStamp);
+        var stampChanged = known && data.IsFromAnotherGameSave(currentStamp);
+        var reset = stampChanged && LevelsWereTaken(data, currentLevelsBought);
         var progress = Progress.FromSave(defs, reset ? new SaveData() : data, out var excess, out var notes);
+        if (stampChanged && !reset)
+            notes.Add($"the game's save stamp changed but its {currentLevelsBought} bought enchantment level(s) are still there, so this is not a reset (a game update re-stamps the save); keeping the sixth tier.");
         return new LoadResult(progress, reset ? 0 : excess, reset, known ? currentStamp : data.GameSaveClearedTicks, notes);
+    }
+
+    private static bool LevelsWereTaken(SaveData data, int currentLevelsBought)
+    {
+        if (currentLevelsBought < 0) return true;
+        return data.GameLevelsBought.HasValue ? currentLevelsBought < data.GameLevelsBought.Value : currentLevelsBought == 0;
     }
 }

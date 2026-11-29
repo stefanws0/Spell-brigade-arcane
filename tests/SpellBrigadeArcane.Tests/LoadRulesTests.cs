@@ -65,4 +65,52 @@ public class LoadRulesTests
         Assert.Equal(2, r.Progress.Level(ArcaneId.Volley));
         Assert.NotEmpty(r.Notes);
     }
+
+    [Fact]
+    public void StampChanged_LevelsStillThere_OldSaveWithoutCount_IsNotAReset()
+    {
+        // The 1.3.0 game update re-stamped the save; the player still had 55 levels bought.
+        var r = LoadRules.Decide(Two, Save(400, 10, 20), 500, currentLevelsBought: 55);
+        Assert.False(r.WasReset);
+        Assert.Equal(2, r.Progress.Level(ArcaneId.Volley));
+        Assert.Equal(500, r.StampToWrite);
+        Assert.Contains(r.Notes, n => n.Contains("not a reset"));
+    }
+
+    [Fact]
+    public void StampChanged_ZeroLevels_OldSaveWithoutCount_IsAReset()
+    {
+        var r = LoadRules.Decide(Two, Save(400, 10, 20), 500, currentLevelsBought: 0);
+        Assert.True(r.WasReset);
+        Assert.Equal(0, r.Progress.TotalLevels);
+    }
+
+    [Fact]
+    public void StampChanged_FewerLevelsThanRecorded_IsAReset()
+    {
+        var save = Save(400, 10, 20);
+        save.GameLevelsBought = 55;
+        var r = LoadRules.Decide(Two, save, 500, currentLevelsBought: 3);
+        Assert.True(r.WasReset);
+    }
+
+    [Fact]
+    public void StampChanged_AsManyOrMoreLevelsThanRecorded_IsNotAReset()
+    {
+        var save = Save(400, 10, 20);
+        save.GameLevelsBought = 55;
+        var r = LoadRules.Decide(Two, save, 500, currentLevelsBought: 59);
+        Assert.False(r.WasReset);
+        Assert.Equal(2, r.Progress.Level(ArcaneId.Volley));
+    }
+
+    [Fact]
+    public void StampSame_FewerLevels_IsNotAReset()
+    {
+        // Refund All lowers the bought levels without touching the stamp.
+        var save = Save(500, 10);
+        save.GameLevelsBought = 55;
+        var r = LoadRules.Decide(Two, save, 500, currentLevelsBought: 0);
+        Assert.False(r.WasReset);
+    }
 }
