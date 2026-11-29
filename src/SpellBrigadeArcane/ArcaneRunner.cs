@@ -65,7 +65,6 @@ public class ArcaneRunner : MonoBehaviour
 
         try
         {
-            HoarderCharm.Update(now);
         }
         catch (Exception ex)
         {
@@ -93,7 +92,6 @@ public class ArcaneRunner : MonoBehaviour
         try
         {
             TestHotkeys.Update();
-            TestHotkeys.LateUpdate();
         }
         catch (Exception ex)
         {

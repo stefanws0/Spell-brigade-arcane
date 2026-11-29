@@ -8,24 +8,6 @@ public static class CollectorRules
     /// <summary>The Collector's stat levels: not a game stat, applied by the mod to orbs the bird brings.</summary>
     public const string OrbValueStat = "CollectorOrbValue";
 
-    /// <summary>A Hoarder hit by the owner below this share of its Health is charmed instead of killed.</summary>
-    public const float CharmHealthFraction = 0.30f;
-
-    /// <summary>Extra XP for orbs cashed in at the charmed Hoarder's altar.</summary>
-    public const float AltarBonus = 0.20f;
-
-    /// <summary>The most XP the charmed Hoarder carries; when its sack is full it runs it to the altar.</summary>
-    public const float HoarderSackCap = 75f;
-
-    /// <summary>The altar's Health against your spells once it holds XP (smashing it spills the XP plus the bonus).</summary>
-    public const float AltarSmashHealth = 200f;
-
-    /// <summary>Seconds a smashed altar takes to rise again.</summary>
-    public const float AltarRebuildSeconds = 8f;
-
-    /// <summary>Whether a sack this full goes to the altar.</summary>
-    public static bool SackFull(float sack) => sack >= HoarderSackCap - 0.001f;
-
     /// <summary>Orbs the bird carries per trip at a Collector level: 1 at levels 1-2, 2 at 3-4, 3 from level 5 on; 0 without the enchantment.</summary>
     public static int Capacity(int level) => level <= 0 ? 0 : System.Math.Min(3, 1 + (level - 1) / 2);
 
@@ -57,28 +39,5 @@ public static class CollectorRules
         if (pinkXp > 0f && carriedXp >= pinkXp - 0.001f) return 3;
         if (purpleXp > 0f && carriedXp >= purpleXp - 0.001f) return 2;
         return 1;
-    }
-
-    /// <summary>
-    /// The orbs the altar shows for what it holds, biggest first, at most 3: as many pinks as the XP pays for, then purples,
-    /// then blues (a little XP still shows one blue). 3 pinks is the most it shows. Unknown orb values count as never reached.
-    /// </summary>
-    public static int[] AltarOrbs(float xp, float blueXp, float purpleXp, float pinkXp)
-    {
-        var ranks = new System.Collections.Generic.List<int>(3);
-        if (!(xp > 0f)) return ranks.ToArray();
-        var left = xp;
-        foreach (var (rank, value) in new[] { (3, pinkXp), (2, purpleXp), (1, blueXp) })
-        {
-            if (!(value > 0f)) continue;
-            while (ranks.Count < 3 && left >= value - 0.001f)
-            {
-                ranks.Add(rank);
-                left -= value;
-            }
-        }
-
-        if (ranks.Count == 0) ranks.Add(1); // almost nothing: one blue
-        return ranks.ToArray();
     }
 }

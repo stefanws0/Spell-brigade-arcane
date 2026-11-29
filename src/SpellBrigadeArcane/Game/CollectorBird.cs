@@ -145,7 +145,6 @@ internal static class CollectorBird
             var isCarried = carried != null && carried.Contains(key);
             if (!isCarried && orb.IsReadyToBeAttracted && orb.NumberOfExperience > 0f) OrbXp[Rank(orb.size)] = orb.NumberOfExperience;
             if (!isCarried && (!orb.IsReadyToBeAttracted || !orb.IsNotBeingAttracted)) continue;
-            if (!isCarried && HoarderCharm.Claims(orb)) continue; // the charmed monkey is going for it
             seen.Add(key);
             OrbsByKey[key] = orb;
             if (!isCarried) Spots.Add(new OrbSpot(key, ToNumerics(orb.GetPosition())));
@@ -415,7 +414,7 @@ internal static class CollectorBird
         ModLog.InfoOnce($"orb-look-{rank}", $"CollectorBird: learned the {orb.size} orb's look (rank {rank}).");
     }
 
-    /// <summary>Lets others (the Hoarder altar) teach the shared orb looks.</summary>
+    /// <summary>Lets others teach the shared orb looks.</summary>
     internal static void Learn(ExperienceOrb orb)
     {
         RememberLook(orb);

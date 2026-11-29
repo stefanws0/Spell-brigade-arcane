@@ -11,8 +11,6 @@ using UnityEngine.InputSystem;
 /// turn) through the game's own <c>ImprovementsManager.AddSpellInfusion</c>, without the choice screen. For testing Prism.
 /// Ctrl+9 drops a Health Potion 3 units in front of the wizard through the game's own <c>PickupSpawner.SpawnPickup</c>
 /// (host or solo only). For testing Potion Belt.
-/// Ctrl+M spawns a Hoarder (the orb-thief monkey) 6 units from the wizard at 40% Health, so one hit can charm it
-/// (host or solo only). For testing Hoarder Charm.
 /// </summary>
 internal static class TestHotkeys
 {
@@ -35,7 +33,6 @@ internal static class TestHotkeys
         else if (keyboard.digit9Key.wasPressedThisFrame) SpawnPotion();
         else if (keyboard.digit7Key.wasPressedThisFrame) HudDump.Write();
         else if (keyboard.digit6Key.wasPressedThisFrame) DumpSpells();
-        else if (keyboard.mKey.wasPressedThisFrame) SpawnHoarder();
     }
 
     private static void Infuse()
@@ -97,63 +94,6 @@ internal static class TestHotkeys
         ModLog.Info("TestHotkeys: dropped a Health Potion next to you.");
     }
 
-    private static HealthContainer? _pendingHealth;
-    private static int _pendingFrames;
-
-    /// <summary>Ctrl+M: a Hoarder next to the wizard through the game's own <c>EnemySpawner.SpawnEnemy</c>, then set to 40% Health.</summary>
-    private static void SpawnHoarder()
-    {
-        var identity = MissionBonuses.Identity;
-        var body = identity == null ? null : identity.currentGameplayPlayer;
-        if (body == null)
-        {
-            ModLog.Info("TestHotkeys: Ctrl+M only works in a mission, while your wizard is up.");
-            return;
-        }
-
-        var spawner = EnemySpawner.Instance;
-        var network = Unity.Netcode.NetworkManager.Singleton;
-        if (spawner == null || network == null || !network.IsServer)
-        {
-            ModLog.Info("TestHotkeys: Ctrl+M only works when you host (or play solo).");
-            return;
-        }
-
-        UnityEngine.Object? prefab = null;
-        var map = spawner.enemyTypeToPrefab;
-        if (map != null && map.ContainsKey(EnemyType.Hoarder)) prefab = map[EnemyType.Hoarder];
-        if (prefab == null && spawner.enemyPrefabRegistry != null) prefab = spawner.enemyPrefabRegistry.GetPrefab(EnemyType.Hoarder);
-        if (prefab == null)
-        {
-            ModLog.Info("TestHotkeys: Ctrl+M found no Hoarder in this game version.");
-            return;
-        }
-
-        var position = body.transform.position + body.transform.forward * 6f;
-        ModLog.Step("TestHotkeys: Ctrl+M spawning a Hoarder");
-        var spawned = spawner.SpawnEnemy(prefab.Cast<Unity.Netcode.NetworkObject>(), position, default);
-        _pendingHealth = spawned == null ? null : spawned.GetComponent<HealthContainer>();
-        _pendingFrames = 0;
-        ModLog.Info($"TestHotkeys: spawned a Hoarder in front of you{(_pendingHealth == null ? " (couldn't find its Health, so it's at full)" : ", at 40% Health in a moment")}. Hit it once to charm it (needs the Collector Mastery).");
-    }
-
-    /// <summary>Lowers a just-spawned Hoarder to 40% once the game has given it its Health (a few frames after spawning).</summary>
-    public static void LateUpdate()
-    {
-        var health = _pendingHealth;
-        if (health == null) return;
-        if (++_pendingFrames > 120)
-        {
-            _pendingHealth = null;
-            return;
-        }
-
-        var max = health.MaxHealth;
-        if (!(max > 0f) || health.SyncedCurrentHealth == null) return;
-        health.SyncedCurrentHealth.Value = max * 0.4f;
-        _pendingHealth = null;
-        ModLog.Info(FormattableString.Invariant($"TestHotkeys: the Hoarder is at 40% ({max * 0.4f:0} of {max:0} Health)."));
-    }
 
     /// <summary>Ctrl+6: every spell's base stats (from the game's spell configurations) to SpellBrigadeArcane-art/spells.txt.</summary>
     private static void DumpSpells()

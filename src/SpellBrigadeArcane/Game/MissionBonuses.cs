@@ -46,8 +46,8 @@ internal static class MissionBonuses
     /// <summary>The Collector's level this mission (0-6), for the bird's look stage.</summary>
     public static int CollectorLevel { get; private set; }
 
-    /// <summary>The Collector's Mastery (Hoarder Charm) is owned this mission.</summary>
-    public static bool HoarderCharmActive { get; private set; }
+    /// <summary>The Collector's Mastery (coming soon) is owned this mission.</summary>
+    public static bool CollectorMasteryActive { get; private set; }
 
     /// <summary>The Collector's level bonus on orbs the bird brings, in percent (0 without levels).</summary>
     public static float CollectorOrbPercent { get; private set; }
@@ -127,7 +127,7 @@ internal static class MissionBonuses
         CollectorActive = collectorLevel > 0;
         CollectorCapacity = CollectorRules.Capacity(collectorLevel);
         CollectorLevel = collectorLevel;
-        HoarderCharmActive = ArcaneState.Def(ArcaneId.Collector).HasMastery(collectorLevel);
+        CollectorMasteryActive = ArcaneState.Def(ArcaneId.Collector).HasMastery(collectorLevel);
         CollectorOrbPercent = RunBonuses.ModStat(ArcaneState.Defs, levelOf, CollectorRules.OrbValueStat);
         MinionDamagePercent = RunBonuses.ModStat(ArcaneState.Defs, levelOf, TierSeven.MinionDamageStat);
         BloodthirstActive = ArcaneState.Def(ArcaneId.Minionmancer).HasMastery(levelOf(ArcaneId.Minionmancer));
@@ -145,7 +145,7 @@ internal static class MissionBonuses
 
         ModLog.Info($"MissionBonuses: levels {Describe(levelOf)}; {modifiers.Count} character bonus(es) to send, " +
                     $"{_spellBonuses.Count} per-spell bonus(es), Prism {(_prism != null ? "on" : "off")}, Potion Belt {(PotionBeltActive ? "on" : "off")}, Long Shot {(LongShotActive ? "on" : "off")}, " +
-                    FormattableString.Invariant($"Collector {(CollectorActive ? "on" : "off")} (orb value +{CollectorOrbPercent:0.#}%, {CollectorCapacity} per trip, Hoarder Charm {(HoarderCharmActive ? "on" : "off")}), ") +
+                    FormattableString.Invariant($"Collector {(CollectorActive ? "on" : "off")} (orb value +{CollectorOrbPercent:0.#}%, {CollectorCapacity} per trip), ") +
                     FormattableString.Invariant($"minion Damage +{MinionDamagePercent:0.#}% (Bloodthirst {(BloodthirstActive ? "on" : "off")}), elite Damage +{EliteDamagePercent:0.#}% (Trophy Hunter {(TrophyHunterActive ? "on" : "off")})."));
         if (modifiers.Count > 0)
         {
@@ -284,7 +284,7 @@ internal static class MissionBonuses
         CollectorActive = false;
         CollectorCapacity = 0;
         CollectorLevel = 0;
-        HoarderCharmActive = false;
+        CollectorMasteryActive = false;
         CollectorOrbPercent = 0f;
         MinionDamagePercent = 0f;
         BloodthirstActive = false;
