@@ -207,3 +207,63 @@ public class WingFlapTests
         Assert.InRange(flap.Weight(flap.Shoulder + flap.Blend / 2f), 0.4f, 0.6f);
     }
 }
+
+public class BirdGroundTests
+{
+    private const float Dt = 1f / 60f;
+
+    // Rolling hills up to 3 m with a 4 m ridge at x = 10.
+    private static float Hills(float x, float z) =>
+        1.5f + 1.5f * MathF.Sin(x * 0.3f) * MathF.Cos(z * 0.25f) + (MathF.Abs(x - 10f) < 2f ? 4f : 0f);
+
+    [Fact]
+    public void NeverGoesBelowTheGroundAndStillFetches()
+    {
+        var rng = new Random(7);
+        var picked = 0;
+        var lowest = float.MaxValue;
+        for (var run = 0; run < 60; run++)
+        {
+            var owner = new Vector3(0f, Hills(0f, 0f), 0f);
+            var bird = new BirdBrain(owner + new Vector3(0f, BirdBrain.Height, 0f), 3) { Ground = (x, z) => Hills(x, z), MinClearance = 0.9f };
+            var orbs = Enumerable.Range(1, 6).Select(i =>
+            {
+                var x = (float)rng.NextDouble() * 36f - 18f;
+                var z = (float)rng.NextDouble() * 36f - 18f;
+                return new OrbSpot(i, new Vector3(x, Hills(x, z) + 0.3f, z));
+            }).ToList();
+            var walk = new Vector3((float)rng.NextDouble() * 4f - 2f, 0f, (float)rng.NextDouble() * 4f - 2f);
+            for (var i = 0; i < 60 * 30; i++)
+            {
+                owner += walk * Dt;
+                owner.Y = Hills(owner.X, owner.Z);
+                var step = bird.Tick(Dt, owner, orbs);
+                if (step.Picked is int p)
+                {
+                    orbs.RemoveAll(o => o.Key == p);
+                    picked++;
+                }
+
+                lowest = MathF.Min(lowest, bird.Position.Y - Hills(bird.Position.X, bird.Position.Z));
+            }
+        }
+
+        Assert.True(lowest >= 0.9f - 0.001f, $"the bird got to {lowest:0.00} above the ground");
+        Assert.True(picked > 200, $"only {picked} orbs fetched over hills");
+    }
+
+    [Fact]
+    public void UnknownGroundUsesTheLastKnown()
+    {
+        var known = true;
+        var bird = new BirdBrain(new Vector3(0f, 2.5f, 0f)) { Ground = (x, z) => known ? 1f : null, MinClearance = 1f };
+        var orbs = new[] { new OrbSpot(1, new Vector3(12f, -5f, 0f)) }; // an orb down a pit
+        for (var i = 0; i < 60; i++) bird.Tick(Dt, Vector3.Zero, orbs);
+        known = false;
+        for (var i = 0; i < 300; i++)
+        {
+            bird.Tick(Dt, Vector3.Zero, orbs);
+            Assert.True(bird.Position.Y >= 2f - 0.001f);
+        }
+    }
+}

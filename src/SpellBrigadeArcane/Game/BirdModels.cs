@@ -20,6 +20,7 @@ internal static class BirdModels
     private static readonly Dictionary<int, Mesh?> Meshes = new();
     private static readonly Dictionary<int, Texture2D?> Textures = new();
     private static readonly Dictionary<int, Flapper> Flappers = new();
+    private static Color _originalDark = Color.white;
     private static Material? _current; // the material of the bird made last (only one bird flies)
 
     /// <summary>Tints the current model bird (white = its own colours) and adds a glow, if its material supports one.</summary>
@@ -29,6 +30,7 @@ internal static class BirdModels
         if (m == null) return;
         if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
         if (m.HasProperty("_Color")) m.SetColor("_Color", color);
+        if (m.HasProperty("_DarkColor")) m.SetColor("_DarkColor", _originalDark * color); // the game's shader shades with this too
         if (m.HasProperty("_EmissionColor"))
         {
             m.EnableKeyword("_EMISSION");
@@ -87,6 +89,7 @@ internal static class BirdModels
             var material = MakeMaterial(wizard, LoadTexture(s));
             if (material != null) renderer.sharedMaterial = material;
             _current = material;
+            if (material != null && material.HasProperty("_DarkColor")) _originalDark = material.GetColor("_DarkColor");
             model.transform.localScale = Vector3.one * ModelSize;
             modelStage = s;
             return model.transform;

@@ -24,6 +24,9 @@ internal static class CollectorBird
     private const float GlideAngle = 6f; // wings held just above level in a glide
     private const float MaxPitch = 30f;
     private const float PoseSmoothing = 10f;
+    private const float BundleSize = 1.6f; // the claw glow at one orb, relative to an orb
+    private const float BundleDrop = -0.35f; // how far below the bird's centre it hangs
+    private const float GroundSearch = 8f;
     private const float CarrySwell = 0.35f; // +35% size when full
     private static readonly Color FullTint = new(1f, 0.8f, 0.3f); // warm orb gold
     private static readonly Color FullGlow = new(0.6f, 0.45f, 0.1f);
@@ -40,6 +43,8 @@ internal static class CollectorBird
     private static Transform? _pose; // banks and pitches inside the bird, which only turns to its heading
     private static Transform? _body; // the model: Meshy mesh or orb-look parts
     private static readonly List<ExperienceOrb> HiddenOrbs = new(); // carried orbs ride inside the bird, out of sight
+    private static Transform? _bundle; // one orb glow in the bird's claws that grows with what it carries
+    private static Vector3 _bundleBase = Vector3.one;
     private static float _fullness; // 0 empty .. 1 full, smoothed: drives the bird's swell and gold tint
     private static int _stage;
     private static int _modelStage;
@@ -86,7 +91,9 @@ internal static class CollectorBird
 
         CollectOrbs();
         if (_bird == null && !TryMakeBird()) return; // needs an orb on the map to copy its look
-        _brain ??= new BirdBrain(ToNumerics(owner + Vector3.up * BirdBrain.Height), MissionBonuses.CollectorCapacity);
+        _brain ??= new BirdBrain(ToNumerics(owner + Vector3.up * BirdBrain.Height), MissionBonuses.CollectorCapacity) { Ground = GroundAt };
+        // Keep the whole bird (body, dipping wings, the load in its claws) above the ground, at its current size.
+        _brain.MinClearance = 0.35f + 0.6f * CollectorRules.StageScale(_stage == 0 ? 1 : _stage) * (1f + CarrySwell * _fullness);
         _bird!.SetActive(true);
 
         var brain = _brain;
@@ -224,6 +231,10 @@ internal static class CollectorBird
             _body = body;
         }
 
+        _bundleBase = template.visual.localScale;
+        _bundle = MakePart(template.visual, bird.transform, new Vector3(0f, BundleDrop, 0.1f), Vector3.one);
+        _bundle.name = "ARC_BirdBundle";
+        _bundle.gameObject.SetActive(false);
         _bird = bird;
         ModLog.Info($"CollectorBird: the Collector's stage {_stage} bird is out ({(_meshModel ? "your model" : "orb look; put bird-1.obj etc. in plugins/SpellBrigadeArcane/birds for a real model")}).");
         return true;
@@ -306,6 +317,19 @@ internal static class CollectorBird
         var pulse = count > 0 ? 0.03f * Mathf.Sin(now * 6f) : 0f;
         if (_pose != null) _pose.localScale = Vector3.one * (CollectorRules.StageScale(_stage) * (1f + CarrySwell * _fullness + pulse));
         if (_meshModel) BirdModels.Tint(Color.Lerp(Color.white, FullTint, _fullness), FullGlow * _fullness);
+
+        // The load itself: a single orb glow in its claws, bigger with each orb (not a stack), pulsing.
+        if (_bundle != null)
+        {
+            var show = count > 0 || _fullness > 0.05f;
+            if (_bundle.gameObject.activeSelf != show) _bundle.gameObject.SetActive(show);
+            if (show)
+            {
+                var size = BundleSize * (0.6f + 0.4f * Math.Max(count, 1)) * (1f + 0.12f * Mathf.Sin(now * 8f));
+                _bundle.localScale = _bundleBase * (size * CollectorRules.StageScale(_stage));
+                _bundle.localPosition = new Vector3(0f, BundleDrop * CollectorRules.StageScale(_stage), 0.1f);
+            }
+        }
     }
 
     /// <summary>Hides the visuals of the orbs the bird carries and brings back any it no longer carries.</summary>
@@ -353,6 +377,7 @@ internal static class CollectorBird
         _rightWing = null;
         _pose = null;
         _body = null;
+        _bundle = null;
         foreach (var orb in new List<ExperienceOrb>(HiddenOrbs)) Reveal(orb); // let go of carried orbs, visible again
         HiddenOrbs.Clear();
         _fullness = 0f;
@@ -364,6 +389,16 @@ internal static class CollectorBird
         Spots.Clear();
         OrbsByKey.Clear();
         CarriedOrbs.Clear();
+    }
+
+    /// <summary>The walkable ground under a spot (the enemies' navigation mesh), or null when there is none nearby.</summary>
+    private static float? GroundAt(float x, float z)
+    {
+        var from = new Vector3(x, _brain != null ? _brain.Position.Y : 0f, z);
+        if (!UnityEngine.AI.NavMesh.SamplePosition(from, out var hit, GroundSearch, UnityEngine.AI.NavMesh.AllAreas)) return null;
+        var p = hit.position;
+        // Only trust a point roughly under the bird: a far one belongs to some other floor.
+        return (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) <= GroundSearch * GroundSearch * 0.25f ? p.y : null;
     }
 
     private static System.Numerics.Vector3 ToNumerics(Vector3 v) => new(v.x, v.y, v.z);

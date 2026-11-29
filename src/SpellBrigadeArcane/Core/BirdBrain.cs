@@ -1,5 +1,6 @@
 namespace SpellBrigadeArcane.Core;
 
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -95,6 +96,20 @@ public sealed class BirdBrain
     public Vector3 Heading { get; private set; } = Vector3.UnitZ;
 
     public float Airspeed { get; private set; } = LoiterSpeed;
+
+    /// <summary>
+    /// The ground height at a spot (x, z), or null where it isn't known. The game layer gives the floor under the map;
+    /// without it the bird only keeps above the orbs it swoops on.
+    /// </summary>
+    public Func<float, float, float?>? Ground { get; set; }
+
+    /// <summary>How far above the ground the bird's centre always stays (the game layer sets it from the bird's size).</summary>
+    public float MinClearance { get; set; } = 0.8f;
+
+    /// <summary>How far ahead (in seconds of flight) the bird looks for rising ground to pull up early.</summary>
+    public const float LookAhead = 0.5f;
+
+    private float _lastGround = float.NaN;
 
     /// <summary>How fast it is turning left/right this tick, radians per second (positive = clockwise seen from above).</summary>
     public float YawRate { get; private set; }
@@ -254,6 +269,7 @@ public sealed class BirdBrain
         var change = System.Math.Clamp(target - Airspeed, -Acceleration * dt, Acceleration * dt);
         Airspeed = System.MathF.Max(MinSpeed, Airspeed + change);
         Position += Heading * Airspeed * dt;
+        KeepOffTheGround();
 
         var climbing = Heading.Y;
         var speedingUp = (Airspeed - oldSpeed) / (Acceleration * dt);
@@ -261,6 +277,48 @@ public sealed class BirdBrain
         var effort = 0.35f + climbing * 2.5f + speedingUp * 0.5f + slow * 0.5f;
         if (climbing < -0.2f) effort = 0f; // a dive is a glide
         Effort = System.Math.Clamp(effort, 0f, 1f);
+    }
+
+    /// <summary>
+    /// Never lets the bird go into the ground: it pulls up when the ground ahead rises above its flight line, and if it
+    /// still ends up below the minimum clearance it is lifted to it and levels out.
+    /// </summary>
+    private void KeepOffTheGround()
+    {
+        if (Ground == null) return;
+        var here = GroundAt(Position.X, Position.Z);
+        if (here == null) return;
+        var ahead = Position + Flat(Heading) * (Airspeed * LookAhead);
+        var aheadGround = GroundAt(ahead.X, ahead.Z) ?? here.Value;
+        var floorAhead = aheadGround + MinClearance;
+        var climbNeeded = floorAhead - (Position.Y + Heading.Y * Airspeed * LookAhead);
+        if (climbNeeded > 0f)
+        {
+            // Steer the nose up enough to clear the rise in time (within the pitch limit).
+            var flat = Flat(Heading);
+            var flatLength = System.MathF.Max(flat.Length(), 0.05f);
+            var wantedY = Heading.Y + climbNeeded / System.MathF.Max(Airspeed * LookAhead, 0.1f);
+            Heading = Vector3.Normalize(LimitPitch(new Vector3(flat.X, wantedY * flatLength / System.MathF.Max(flatLength, 0.05f), flat.Z)));
+        }
+
+        var floor = here.Value + MinClearance;
+        if (Position.Y < floor)
+        {
+            Position = new Vector3(Position.X, floor, Position.Z);
+            if (Heading.Y < 0f) Heading = Vector3.Normalize(Flat(Heading) + new Vector3(0f, 0.001f, 0f));
+        }
+    }
+
+    private float? GroundAt(float x, float z)
+    {
+        var g = Ground?.Invoke(x, z);
+        if (g is float value && float.IsFinite(value))
+        {
+            _lastGround = value;
+            return value;
+        }
+
+        return float.IsNaN(_lastGround) ? null : _lastGround; // over a gap or wall: assume the last ground seen
     }
 
     private static Vector3 LimitPitch(Vector3 v)
