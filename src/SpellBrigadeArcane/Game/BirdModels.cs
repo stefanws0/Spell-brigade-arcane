@@ -20,6 +20,21 @@ internal static class BirdModels
     private static readonly Dictionary<int, Mesh?> Meshes = new();
     private static readonly Dictionary<int, Texture2D?> Textures = new();
     private static readonly Dictionary<int, Flapper> Flappers = new();
+    private static Material? _current; // the material of the bird made last (only one bird flies)
+
+    /// <summary>Tints the current model bird (white = its own colours) and adds a glow, if its material supports one.</summary>
+    public static void Tint(Color color, Color glow)
+    {
+        var m = _current;
+        if (m == null) return;
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
+        if (m.HasProperty("_Color")) m.SetColor("_Color", color);
+        if (m.HasProperty("_EmissionColor"))
+        {
+            m.EnableKeyword("_EMISSION");
+            m.SetColor("_EmissionColor", glow);
+        }
+    }
 
     /// <summary>A model's wing bender plus reusable buffers, so a flap allocates nothing but Unity's own copy.</summary>
     private sealed class Flapper
@@ -71,6 +86,7 @@ internal static class BirdModels
             var renderer = model.AddComponent<MeshRenderer>();
             var material = MakeMaterial(wizard, LoadTexture(s));
             if (material != null) renderer.sharedMaterial = material;
+            _current = material;
             model.transform.localScale = Vector3.one * ModelSize;
             modelStage = s;
             return model.transform;

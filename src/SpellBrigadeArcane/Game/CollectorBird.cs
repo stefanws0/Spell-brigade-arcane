@@ -15,13 +15,16 @@ using Object = UnityEngine.Object;
 /// </summary>
 internal static class CollectorBird
 {
-    private const float CarryOffset = -0.6f; // carried orbs hang just below the bird
+    private const float CarryOffset = 0f; // carried orbs ride (hidden) inside the bird
     private const float WingFlapSpeed = 11f;
     private const float WingFlapAngle = 40f;
     private const float BodyScale = 1.6f;
     private const float MaxBank = 40f; // degrees of roll in a hard turn
     private const float MaxPitch = 30f;
     private const float PoseSmoothing = 8f;
+    private const float CarrySwell = 0.35f; // +35% size when full
+    private static readonly Color FullTint = new(1f, 0.8f, 0.3f); // warm orb gold
+    private static readonly Color FullGlow = new(0.6f, 0.45f, 0.1f);
     private const float MeshFlapScale = 1.1f; // the bent model's wingbeat, relative to the orb bird's
     private const float MeshFlapLift = 5f; // wings rest slightly raised
 
@@ -34,10 +37,10 @@ internal static class CollectorBird
     private static Transform? _rightWing;
     private static Transform? _pose; // banks and pitches inside the bird, which only turns to its heading
     private static Transform? _body; // the model: Meshy mesh or orb-look parts
-    private static readonly List<Transform> CarryGlows = new();
+    private static readonly List<ExperienceOrb> HiddenOrbs = new(); // carried orbs ride inside the bird, out of sight
+    private static float _fullness; // 0 empty .. 1 full, smoothed: drives the bird's swell and gold tint
     private static int _stage;
     private static int _modelStage;
-    private static Vector3 _glowBase = Vector3.one;
     private static bool _meshModel;
     private static float _heading;
     private static float _bank;
@@ -98,8 +101,10 @@ internal static class CollectorBird
         for (var i = 0; i < brain.Carried.Count; i++)
         {
             if (!OrbsByKey.TryGetValue(brain.Carried[i], out var orb) || orb == null) continue;
-            orb.SetPosition(position + new Vector3(0f, CarryOffset - 0.25f * i, 0f));
+            orb.SetPosition(position + new Vector3(0f, CarryOffset, 0f));
         }
+
+        HideCarried(brain.Carried);
 
         if (step.Delivered) Deliver();
         else TrackCarried();
@@ -145,6 +150,7 @@ internal static class CollectorBird
             if (orb == null) continue;
             try
             {
+                Reveal(orb);
                 orb.NumberOfExperience = CollectorRules.OrbValue(orb.NumberOfExperience, percent);
                 orb.AttractTowards(_attractorTarget!);
                 count++;
@@ -213,16 +219,6 @@ internal static class CollectorBird
             _leftWing = MakeWing(template.visual, body, -1f);
             _rightWing = MakeWing(template.visual, body, 1f);
             _body = body;
-        }
-
-        CarryGlows.Clear();
-        _glowBase = template.visual.localScale * 1.4f;
-        for (var i = 0; i < BirdBrain.MaxCapacity; i++)
-        {
-            var glow = MakePart(template.visual, bird.transform, new Vector3(0f, CarryOffset - 0.4f * i, 0f), Vector3.one * 1.4f);
-            glow.name = "ARC_BirdCarryGlow";
-            glow.gameObject.SetActive(false);
-            CarryGlows.Add(glow);
         }
 
         _bird = bird;
@@ -299,19 +295,47 @@ internal static class CollectorBird
         }
     }
 
-    /// <summary>One bright glow under the bird per carried orb, pulsing, so you can see at a glance that it has orbs.</summary>
+    /// <summary>
+    /// Like the game's Hoarder: the more orbs the bird carries, the bigger it swells and the more golden it glows (the
+    /// orbs themselves ride hidden inside it). Smoothed, with a gentle pulse while it carries anything.
+    /// </summary>
     private static void ShowCarried(int count, float now)
     {
-        for (var i = 0; i < CarryGlows.Count; i++)
+        var capacity = Math.Max(1, _brain?.Capacity ?? 1);
+        var target = Math.Min(1f, count / (float)capacity);
+        _fullness = Mathf.Lerp(_fullness, target, 1f - Mathf.Exp(-6f * Time.deltaTime));
+        var pulse = count > 0 ? 0.03f * Mathf.Sin(now * 6f) : 0f;
+        if (_pose != null) _pose.localScale = Vector3.one * (CollectorRules.StageScale(_stage) * (1f + CarrySwell * _fullness + pulse));
+        if (_meshModel) BirdModels.Tint(Color.Lerp(Color.white, FullTint, _fullness), FullGlow * _fullness);
+    }
+
+    /// <summary>Hides the visuals of the orbs the bird carries and brings back any it no longer carries.</summary>
+    private static void HideCarried(IReadOnlyList<int> carried)
+    {
+        for (var i = HiddenOrbs.Count - 1; i >= 0; i--)
         {
-            var glow = CarryGlows[i];
-            if (glow == null) continue;
-            var on = i < count;
-            if (glow.gameObject.activeSelf != on) glow.gameObject.SetActive(on);
-            if (!on) continue;
-            var pulse = 1f + 0.2f * Mathf.Sin(now * 9f + i);
-            glow.localScale = _glowBase * (pulse * CollectorRules.StageScale(_stage));
+            var orb = HiddenOrbs[i];
+            if (orb == null)
+            {
+                HiddenOrbs.RemoveAt(i);
+                continue;
+            }
+
+            if (!carried.Contains(orb.GetInstanceID())) Reveal(orb);
         }
+
+        foreach (var key in carried)
+        {
+            if (!OrbsByKey.TryGetValue(key, out var orb) || orb == null || HiddenOrbs.Contains(orb) || orb.visual == null) continue;
+            orb.visual.gameObject.SetActive(false);
+            HiddenOrbs.Add(orb);
+        }
+    }
+
+    private static void Reveal(ExperienceOrb orb)
+    {
+        HiddenOrbs.Remove(orb);
+        if (orb != null && orb.visual != null) orb.visual.gameObject.SetActive(true);
     }
 
     private static void Hide()
@@ -330,7 +354,9 @@ internal static class CollectorBird
         _rightWing = null;
         _pose = null;
         _body = null;
-        CarryGlows.Clear();
+        foreach (var orb in new List<ExperienceOrb>(HiddenOrbs)) Reveal(orb); // let go of carried orbs, visible again
+        HiddenOrbs.Clear();
+        _fullness = 0f;
         _brain = null;
         _attractor = null;
         _attractorTarget = null;
