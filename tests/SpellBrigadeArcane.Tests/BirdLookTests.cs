@@ -283,6 +283,19 @@ public class CarryRankTests
     [Fact]
     public void NeverUpgradesToAnOrbNotSeenYet() => Assert.Equal(1, CollectorRules.CarryRank(100f, 0f, 0f));
 
+    [Theory]
+    [InlineData(0.5f, new[] { 1 })] // almost nothing: one blue
+    [InlineData(1f, new[] { 1 })]
+    [InlineData(2f, new[] { 1, 1 })]
+    [InlineData(7f, new[] { 2, 1, 1 })] // a purple and two blues
+    [InlineData(45f, new[] { 3, 3, 2 })] // two pinks and a purple
+    [InlineData(60f, new[] { 3, 3, 3 })]
+    [InlineData(500f, new[] { 3, 3, 3 })] // three pinks is the most
+    public void TheAltarShowsWhatItHoldsInOrbs(float xp, int[] ranks) => Assert.Equal(ranks, CollectorRules.AltarOrbs(xp, 1f, 5f, 20f));
+
+    [Fact]
+    public void AnEmptyAltarShowsNoOrbs() => Assert.Empty(CollectorRules.AltarOrbs(0f, 1f, 5f, 20f));
+
     [Fact]
     public void TheHoarderRunsToTheAltarWithAFullSack()
     {

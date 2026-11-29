@@ -105,6 +105,7 @@ internal static class HoarderCharm
                 _monkeyLabel?.Destroy();
                 _monkeyLabel = null;
                 var player = identity.currentGameplayPlayer;
+                _altarLook.Animate(Time.time, CollectorRules.AltarOrbs(CollectorRules.OrbValue(_bank, CollectorRules.AltarBonus * 100f), CollectorBird.OrbXpOf(1), CollectorBird.OrbXpOf(2), CollectorBird.OrbXpOf(3)));
                 WatchAltar(now, player != null ? player.transform.position : (Vector3?)null, false);
                 ShowAltarLabel();
             }
@@ -132,7 +133,7 @@ internal static class HoarderCharm
             Corrupt(_charmedHealth, null);
         }
 
-        _altarLook?.Animate(Time.time, _bank / (CollectorRules.HoarderSackCap * 2f));
+        _altarLook?.Animate(Time.time, CollectorRules.AltarOrbs(CollectorRules.OrbValue(_bank, CollectorRules.AltarBonus * 100f), CollectorBird.OrbXpOf(1), CollectorBird.OrbXpOf(2), CollectorBird.OrbXpOf(3)));
 
         if (!_charmed.IsServer)
         {

@@ -384,7 +384,7 @@ internal static class CollectorBird
 
     private static readonly Dictionary<int, float> OrbXp = new(); // the XP of each orb size, as last seen on the map
 
-    private static float OrbXpOf(int rank) => OrbXp.TryGetValue(rank, out var xp) ? xp : 0f;
+    internal static float OrbXpOf(int rank) => OrbXp.TryGetValue(rank, out var xp) ? xp : 0f;
 
     private static float CarriedXp()
     {
@@ -416,7 +416,11 @@ internal static class CollectorBird
     }
 
     /// <summary>Lets others (the Hoarder altar) teach the shared orb looks.</summary>
-    internal static void Learn(ExperienceOrb orb) => RememberLook(orb);
+    internal static void Learn(ExperienceOrb orb)
+    {
+        RememberLook(orb);
+        if (orb.IsReadyToBeAttracted && orb.NumberOfExperience > 0f && orb.IsNotBeingAttracted) OrbXp[Rank(orb.size)] = orb.NumberOfExperience;
+    }
 
     /// <summary>The hidden copy of a rank's orb look, if one was seen, with its real size in the world.</summary>
     internal static Transform? KnownLook(int rank, out Vector3 worldSize)

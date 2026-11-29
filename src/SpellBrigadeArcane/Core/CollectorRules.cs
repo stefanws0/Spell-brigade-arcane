@@ -58,4 +58,27 @@ public static class CollectorRules
         if (purpleXp > 0f && carriedXp >= purpleXp - 0.001f) return 2;
         return 1;
     }
+
+    /// <summary>
+    /// The orbs the altar shows for what it holds, biggest first, at most 3: as many pinks as the XP pays for, then purples,
+    /// then blues (a little XP still shows one blue). 3 pinks is the most it shows. Unknown orb values count as never reached.
+    /// </summary>
+    public static int[] AltarOrbs(float xp, float blueXp, float purpleXp, float pinkXp)
+    {
+        var ranks = new System.Collections.Generic.List<int>(3);
+        if (!(xp > 0f)) return ranks.ToArray();
+        var left = xp;
+        foreach (var (rank, value) in new[] { (3, pinkXp), (2, purpleXp), (1, blueXp) })
+        {
+            if (!(value > 0f)) continue;
+            while (ranks.Count < 3 && left >= value - 0.001f)
+            {
+                ranks.Add(rank);
+                left -= value;
+            }
+        }
+
+        if (ranks.Count == 0) ranks.Add(1); // almost nothing: one blue
+        return ranks.ToArray();
+    }
 }

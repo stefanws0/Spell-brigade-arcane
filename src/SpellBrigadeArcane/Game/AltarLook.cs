@@ -33,13 +33,10 @@ internal sealed class AltarLook
     private float _smallWorld = 0.35f;
 
     private readonly GameObject _root;
-    private Transform? _big;
-    private readonly Transform?[] _small = new Transform?[3];
-    private static readonly int[] SmallRanks = { 1, 1, 2 };
-    private float _bigSize = 1f; // the copied orb's largest side in the world at its own scale
-    private readonly float[] _smallSize = new float[3];
-    private Vector3 _bigLocal = Vector3.one;
-    private readonly Vector3[] _smallLocal = { Vector3.one, Vector3.one, Vector3.one };
+    private readonly Transform?[] _slots = new Transform?[3];
+    private readonly int[] _slotRanks = { -1, -1, -1 };
+    private readonly Vector3[] _lookScale = { Vector3.one, Vector3.one, Vector3.one };
+    private readonly float[] _lookSize = { 1f, 1f, 1f };
 
     public AltarLook(Vector3 at, Vector3 facing, Component? wizard)
     {
@@ -65,8 +62,8 @@ internal sealed class AltarLook
         if (_root != null) Object.Destroy(_root);
     }
 
-    /// <summary>Bobs and circles the orbs; <paramref name="fullness"/> 0..1 makes the big orb swell and glow.</summary>
-    public void Animate(float time, float fullness)
+    /// <summary>Circles up to 3 of the game's orbs in the bowl, showing what the altar holds (<see cref="CollectorRules.AltarOrbs"/>).</summary>
+    public void Animate(float time, int[] ranks)
     {
         if (_root == null) return;
         LearnLooks();
@@ -77,33 +74,25 @@ internal sealed class AltarLook
             if (child.name == "ARC_AltarIdol") child.localPosition = new Vector3(shake.x, child.localPosition.y, shake.z);
         }
 
-        if (_big == null)
+        for (var i = 0; i < _slots.Length; i++)
         {
-            _big = MakeOrb(3, out _bigSize);
-            if (_big != null) _bigLocal = _big.localScale;
-        }
-
-        for (var i = 0; i < _small.Length; i++)
-            if (_small[i] == null)
+            var rank = i < ranks.Length ? ranks[i] : -1;
+            if (rank != _slotRanks[i] || (rank > 0 && _slots[i] == null))
             {
-                _small[i] = MakeOrb(SmallRanks[i], out _smallSize[i]);
-                if (_small[i] != null) _smallLocal[i] = _small[i]!.localScale;
+                if (_slots[i] != null) Object.Destroy(_slots[i]!.gameObject);
+                _slots[i] = rank > 0 ? MakeOrb(rank, out _lookSize[i]) : null;
+                if (_slots[i] != null) _lookScale[i] = _slots[i]!.localScale;
+                _slotRanks[i] = rank;
             }
 
-        var swell = 1f + 0.5f * Mathf.Clamp01(fullness);
-        if (_big != null)
-        {
-            _big.localPosition = _orbCentre + new Vector3(0f, _bigWorld * swell * 0.6f + Mathf.Sin(time * 2f) * 0.06f, 0f);
-            _big.localScale = _bigLocal * (_bigWorld * swell / Mathf.Max(0.01f, _bigSize));
-        }
-
-        for (var i = 0; i < _small.Length; i++)
-        {
-            var orb = _small[i];
+            var orb = _slots[i];
             if (orb == null) continue;
-            var a = time * 1.6f + i * 2.094f;
-            orb.localPosition = _orbCentre + new Vector3(Mathf.Cos(a) * _orbitRadius, _smallWorld * 0.5f + Mathf.Sin(a * 2f) * 0.05f, Mathf.Sin(a) * _orbitRadius);
-            orb.localScale = _smallLocal[i] * (_smallWorld / Mathf.Max(0.01f, _smallSize[i]));
+            var count = Mathf.Max(1, ranks.Length);
+            var a = time * 1.6f + i * (Mathf.PI * 2f / count);
+            var radius = count == 1 ? 0f : _orbitRadius;
+            var world = rank switch { 1 => _smallWorld, 2 => (_smallWorld + _bigWorld) * 0.5f, _ => _bigWorld * 0.8f };
+            orb.localPosition = _orbCentre + new Vector3(Mathf.Cos(a) * radius, world * 0.6f + Mathf.Sin(time * 2f + i) * 0.04f, Mathf.Sin(a) * radius);
+            orb.localScale = _lookScale[i] * (world / Mathf.Max(0.01f, _lookSize[i]));
         }
     }
 
