@@ -284,11 +284,11 @@ public class CarryRankTests
     public void NeverUpgradesToAnOrbNotSeenYet() => Assert.Equal(1, CollectorRules.CarryRank(100f, 0f, 0f));
 
     [Fact]
-    public void AltarWearsDownPerEnemyAndStopsAtZero()
+    public void TheHoarderRunsToTheAltarWithAFullSack()
     {
-        Assert.Equal(100f, CollectorRules.AltarHealthAfter(100f, 0, 1f));
-        Assert.Equal(84f, CollectorRules.AltarHealthAfter(100f, 2, 1f), 3);
-        Assert.Equal(0f, CollectorRules.AltarHealthAfter(10f, 5, 10f));
+        Assert.False(CollectorRules.SackFull(CollectorRules.HoarderSackCap - 1f));
+        Assert.True(CollectorRules.SackFull(CollectorRules.HoarderSackCap));
+        Assert.True(CollectorRules.SackFull(CollectorRules.HoarderSackCap + 30f));
     }
 }
 

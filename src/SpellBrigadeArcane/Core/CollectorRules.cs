@@ -14,15 +14,17 @@ public static class CollectorRules
     /// <summary>Extra XP for orbs cashed in at the charmed Hoarder's altar.</summary>
     public const float AltarBonus = 0.20f;
 
-    /// <summary>The altar's Health. Enemies touching it wear it down; at 0 it breaks for the rest of the stage.</summary>
-    public const float AltarMaxHealth = 100f;
+    /// <summary>The most XP the charmed Hoarder carries; when its sack is full it runs it to the altar.</summary>
+    public const float HoarderSackCap = 75f;
 
-    /// <summary>Health per second each enemy touching the altar takes off it (one enemy breaks it in about 12 s).</summary>
-    public const float AltarDamagePerEnemy = 8f;
+    /// <summary>The altar's Health against your spells once it holds XP (smashing it spills the XP plus the bonus).</summary>
+    public const float AltarSmashHealth = 200f;
 
-    /// <summary>The altar's Health after <paramref name="seconds"/> with <paramref name="enemies"/> enemies on it (never below 0).</summary>
-    public static float AltarHealthAfter(float health, int enemies, float seconds) =>
-        enemies <= 0 || seconds <= 0f ? health : Math.Max(0f, health - enemies * AltarDamagePerEnemy * seconds);
+    /// <summary>Seconds a smashed altar takes to rise again.</summary>
+    public const float AltarRebuildSeconds = 8f;
+
+    /// <summary>Whether a sack this full goes to the altar.</summary>
+    public static bool SackFull(float sack) => sack >= HoarderSackCap - 0.001f;
 
     /// <summary>Orbs the bird carries per trip at a Collector level: 1 at levels 1-2, 2 at 3-4, 3 from level 5 on; 0 without the enchantment.</summary>
     public static int Capacity(int level) => level <= 0 ? 0 : System.Math.Min(3, 1 + (level - 1) / 2);
