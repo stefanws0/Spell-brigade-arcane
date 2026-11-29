@@ -55,6 +55,11 @@ internal static class HoarderCharm
     private static float _deliverSince;
     private const float DeliverReach = 1.8f;
     private const float DeliverGiveUp = 15f;
+    private const float AltarHitRange = 1.6f; // enemies this close (on the flat) wear the altar down
+    private static float _altarHealth = CollectorRules.AltarMaxHealth;
+    private static bool _altarBroken;
+    private static float _brokenLabelUntil;
+    private static float _lastAltarTick = -1f;
 
     /// <summary>Whether the charmed monkey is going for this orb, so the Collector bird skips it.</summary>
     public static bool Claims(ExperienceOrb orb)
@@ -117,6 +122,7 @@ internal static class HoarderCharm
 
         var sack = _charmed.gatheredExperience != null ? _charmed.gatheredExperience.Value : 0f;
         _altarLook?.Animate(Time.time, sack / 300f);
+        WearAltar(Time.time);
 
         if (!_charmed.IsServer)
         {
@@ -134,7 +140,7 @@ internal static class HoarderCharm
         var owner = body != null ? body.transform.position : _charmed.transform.position;
         PlanAndGather(_charmed, owner, now);
         CheckCredit(_charmed, now);
-        var ownerAtAltar = body != null && Vector3.Distance(body.transform.position, _altar) <= AltarReach;
+        var ownerAtAltar = !_altarBroken && body != null && Vector3.Distance(body.transform.position, _altar) <= AltarReach;
         var stashNow = _charmed.gatheredExperience != null ? _charmed.gatheredExperience.Value : 0f;
         if (!_delivering && ownerAtAltar && now >= _nextCashIn && stashNow > 0f)
         {
@@ -142,6 +148,7 @@ internal static class HoarderCharm
             _deliverSince = now;
         }
 
+        if (_delivering && _altarBroken) _delivering = false; // nothing to bring it to any more
         if (_delivering)
         {
             var flat = _charmed.transform.position - _altar;
@@ -155,6 +162,44 @@ internal static class HoarderCharm
         }
 
         ShowLabels(_charmed, ownerAtAltar);
+    }
+
+    /// <summary>
+    /// Enemies touching the altar wear it down (the charmed monkey and other charmed enemies don't). At 0 Health it breaks for
+    /// the rest of the stage: no more cash-ins, and the monkey just keeps its sack.
+    /// </summary>
+    private static void WearAltar(float now)
+    {
+        var dt = _lastAltarTick < 0f ? 0f : Mathf.Min(0.25f, now - _lastAltarTick);
+        _lastAltarTick = now;
+        if (_altarBroken || _altarLook == null || dt <= 0f) return;
+        var touching = 0;
+        var all = Enemy.AllEnemies;
+        for (var i = 0; all != null && i < all.Count; i++)
+        {
+            var enemy = all[i];
+            if (enemy == null || (_charmedEnemy != null && enemy.Pointer == _charmedEnemy.Pointer)) continue;
+            var flat = enemy.transform.position - _altar;
+            flat.y = 0f;
+            if (flat.sqrMagnitude > AltarHitRange * AltarHitRange || Mathf.Abs(enemy.transform.position.y - _altar.y) > 3f) continue;
+            var health = enemy.GetComponent<EnemyHealthContainer>();
+            if (health == null || !(health.CurrentHealth > 0f)) continue;
+            var dark = health.darkEffectHandler;
+            if (dark != null && dark.IsCorrupted()) continue; // charmed enemies are on your side
+            touching++;
+        }
+
+        if (touching == 0) return;
+        _altarHealth = CollectorRules.AltarHealthAfter(_altarHealth, touching, dt);
+        _altarLook.Hit(now);
+        if (_altarHealth > 0f) return;
+
+        _altarBroken = true;
+        _delivering = false;
+        _brokenLabelUntil = now + 4f;
+        _altarLook.Destroy();
+        _altarLook = null;
+        ModLog.Info("HoarderCharm: enemies broke the altar; no more cash-ins this stage.");
     }
 
     /// <summary>The charmed Hoarder no longer hurts players: its contact damage is off and its hit list stays empty.</summary>
@@ -283,11 +328,20 @@ internal static class HoarderCharm
         _altarLabel ??= WorldLabel.Create("ARC_AltarLabel", new Color(1f, 0.85f, 0.35f));
         _monkeyLabel?.Show(hoarder.transform.position + Vector3.up * 3.2f, FormattableString.Invariant($"Your Hoarder\n{xp:0} XP gathered"));
         var bonus = CollectorRules.OrbValue(xp, CollectorRules.AltarBonus * 100f);
-        _altarLabel?.Show(_altar + Vector3.up * 3.6f, _delivering
+        if (_altarBroken)
+        {
+            if (Time.time < _brokenLabelUntil) _altarLabel?.Show(_altar + Vector3.up * 2.5f, "The altar broke!");
+            else _altarLabel?.Show(_altar + Vector3.down * 1000f, string.Empty);
+            return;
+        }
+
+        var hp = Mathf.CeilToInt(_altarHealth / CollectorRules.AltarMaxHealth * 100f);
+        var hurt = hp < 100 ? FormattableString.Invariant($"\n<color=#ff6060>Altar {hp}%</color>") : string.Empty;
+        _altarLabel?.Show(_altar + Vector3.up * 3.6f, (_delivering
             ? FormattableString.Invariant($"Your Hoarder is bringing {bonus:0} XP...")
             : atAltar
             ? (xp > 0f ? FormattableString.Invariant($"Cashing in {bonus:0} XP!") : "Altar: nothing to cash in yet")
-            : FormattableString.Invariant($"Altar\nStand here to cash in {bonus:0} XP (+20%)"));
+            : FormattableString.Invariant($"Altar\nStand here to cash in {bonus:0} XP (+20%)")) + hurt);
     }
 
     /// <summary>Steering patch target: instead of the Hoarder's own brain (run from players, attack enemies), go to the goal.</summary>
@@ -423,6 +477,9 @@ internal static class HoarderCharm
             Sent.Clear();
             _delivering = false;
             _claimed = null;
+            _altarHealth = CollectorRules.AltarMaxHealth;
+            _altarBroken = false;
+            _lastAltarTick = -1f;
             KeepHarmless();
             _altar = hoarder.transform.position;
             _nextRenew = Time.unscaledTime + RenewSeconds;
@@ -472,6 +529,9 @@ internal static class HoarderCharm
         Sent.Clear();
         _delivering = false;
         _claimed = null;
+        _altarHealth = CollectorRules.AltarMaxHealth;
+        _altarBroken = false;
+        _lastAltarTick = -1f;
         _expectedStash = 0f;
         _monkeyLabel?.Destroy();
         _altarLabel?.Destroy();

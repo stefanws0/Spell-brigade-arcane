@@ -14,6 +14,16 @@ public static class CollectorRules
     /// <summary>Extra XP for orbs cashed in at the charmed Hoarder's altar.</summary>
     public const float AltarBonus = 0.20f;
 
+    /// <summary>The altar's Health. Enemies touching it wear it down; at 0 it breaks for the rest of the stage.</summary>
+    public const float AltarMaxHealth = 100f;
+
+    /// <summary>Health per second each enemy touching the altar takes off it (one enemy breaks it in about 12 s).</summary>
+    public const float AltarDamagePerEnemy = 8f;
+
+    /// <summary>The altar's Health after <paramref name="seconds"/> with <paramref name="enemies"/> enemies on it (never below 0).</summary>
+    public static float AltarHealthAfter(float health, int enemies, float seconds) =>
+        enemies <= 0 || seconds <= 0f ? health : Math.Max(0f, health - enemies * AltarDamagePerEnemy * seconds);
+
     /// <summary>Orbs the bird carries per trip at a Collector level: 1 at levels 1-2, 2 at 3-4, 3 from level 5 on; 0 without the enchantment.</summary>
     public static int Capacity(int level) => level <= 0 ? 0 : System.Math.Min(3, 1 + (level - 1) / 2);
 
@@ -35,13 +45,15 @@ public static class CollectorRules
     }
 
     /// <summary>
-    /// Which of the game's orb looks the bird's load shows, as a rank (1 small/blue, 2 medium/purple, 3 big/pink): one
-    /// orb is a small blue, two make a purple, three a pink, and it never shows less than the biggest orb it holds.
-    /// -1 when it carries nothing.
+    /// Which of the game's orb looks the bird's load shows, as a rank (1 small/blue, 2 medium/purple, 3 big/pink), by the
+    /// XP it carries: a purple only once the load is worth as much as a purple orb, a pink once it is worth a pink one
+    /// (values as seen on the map; an unknown value never upgrades). -1 when it carries nothing.
     /// </summary>
-    public static int CarryRank(int count, int biggestCarriedRank)
+    public static int CarryRank(float carriedXp, float purpleXp, float pinkXp)
     {
-        if (count <= 0) return -1;
-        return Math.Clamp(Math.Max(count, biggestCarriedRank), 1, 3);
+        if (!(carriedXp > 0f)) return -1;
+        if (pinkXp > 0f && carriedXp >= pinkXp - 0.001f) return 3;
+        if (purpleXp > 0f && carriedXp >= purpleXp - 0.001f) return 2;
+        return 1;
     }
 }

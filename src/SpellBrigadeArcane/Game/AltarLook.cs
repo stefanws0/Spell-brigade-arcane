@@ -55,6 +55,11 @@ internal sealed class AltarLook
         }
     }
 
+    private float _hitUntil;
+
+    /// <summary>Shakes the altar a moment: enemies are wearing it down.</summary>
+    public void Hit(float now) => _hitUntil = now + 0.15f;
+
     public void Destroy()
     {
         if (_root != null) Object.Destroy(_root);
@@ -65,6 +70,13 @@ internal sealed class AltarLook
     {
         if (_root == null) return;
         LearnLooks();
+        var shake = time < _hitUntil ? new Vector3(Mathf.Sin(time * 90f), 0f, Mathf.Cos(time * 77f)) * 0.04f : Vector3.zero;
+        for (var c = 0; c < _root.transform.childCount; c++)
+        {
+            var child = _root.transform.GetChild(c);
+            if (child.name == "ARC_AltarIdol") child.localPosition = new Vector3(shake.x, child.localPosition.y, shake.z);
+        }
+
         if (_big == null)
         {
             _big = MakeOrb(3, out _bigSize);

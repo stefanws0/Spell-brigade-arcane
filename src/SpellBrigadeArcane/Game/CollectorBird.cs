@@ -143,6 +143,7 @@ internal static class CollectorBird
             var key = orb.GetInstanceID();
             RememberLook(orb);
             var isCarried = carried != null && carried.Contains(key);
+            if (!isCarried && orb.IsReadyToBeAttracted && orb.NumberOfExperience > 0f) OrbXp[Rank(orb.size)] = orb.NumberOfExperience;
             if (!isCarried && (!orb.IsReadyToBeAttracted || !orb.IsNotBeingAttracted)) continue;
             if (!isCarried && HoarderCharm.Claims(orb)) continue; // the charmed monkey is going for it
             seen.Add(key);
@@ -319,9 +320,9 @@ internal static class CollectorBird
         if (_pose != null) _pose.localScale = Vector3.one * (CollectorRules.StageScale(_stage) * (1f + CarrySwell * _fullness + pulse));
         if (_meshModel) BirdModels.Tint(Color.Lerp(Color.white, FullTint, _fullness), FullGlow * _fullness);
 
-        // The load itself: one of the game's own orbs in its claws, at its real size. One orb shows a small blue, two a
-        // purple, three a pink (and never less than the biggest orb it holds), like the game's orbs growing with XP.
-        var rank = CollectorRules.CarryRank(count, BiggestCarriedRank());
+        // The load itself: one of the game's own orbs in its claws, at its real size, showing what the load is worth: a blue
+        // until it carries a purple orb's worth of XP, then a purple, and a pink from a pink orb's worth.
+        var rank = CollectorRules.CarryRank(CarriedXp(), OrbXpOf(2), OrbXpOf(3));
         if (rank != _bundleRank)
         {
             if (_bundle != null) Object.Destroy(_bundle.gameObject);
@@ -381,14 +382,19 @@ internal static class CollectorBird
         _ => 3,
     };
 
-    private static int BiggestCarriedRank()
+    private static readonly Dictionary<int, float> OrbXp = new(); // the XP of each orb size, as last seen on the map
+
+    private static float OrbXpOf(int rank) => OrbXp.TryGetValue(rank, out var xp) ? xp : 0f;
+
+    private static float CarriedXp()
     {
-        var best = 0;
-        if (_brain == null) return best;
+        var sum = 0f;
+        if (_brain == null) return sum;
         foreach (var key in _brain.Carried)
-            if (OrbsByKey.TryGetValue(key, out var orb) && orb != null) best = Math.Max(best, Rank(orb.size));
-        return best;
+            if (OrbsByKey.TryGetValue(key, out var orb) && orb != null) sum += orb.NumberOfExperience;
+        return sum;
     }
+
 
     /// <summary>Keeps one hidden copy of each orb size's look the first time such an orb is on the map.</summary>
     private static void RememberLook(ExperienceOrb orb)

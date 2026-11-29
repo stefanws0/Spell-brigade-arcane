@@ -272,14 +272,24 @@ public class BirdGroundTests
 public class CarryRankTests
 {
     [Theory]
-    [InlineData(0, 0, -1)]
-    [InlineData(1, 1, 1)]
-    [InlineData(2, 1, 2)]
-    [InlineData(3, 1, 3)]
-    [InlineData(1, 3, 3)]
-    [InlineData(1, 0, 1)]
-    [InlineData(5, 1, 3)]
-    public void FewBluesMakeAPurpleThenAPink(int count, int biggest, int rank) => Assert.Equal(rank, CollectorRules.CarryRank(count, biggest));
+    [InlineData(0f, -1)] // nothing
+    [InlineData(1f, 1)] // one blue
+    [InlineData(4f, 1)] // a few blues, not yet a purple's worth
+    [InlineData(5f, 2)] // a purple's worth
+    [InlineData(19f, 2)]
+    [InlineData(20f, 3)] // a pink's worth
+    public void ShowsTheOrbItsXpIsWorth(float xp, int rank) => Assert.Equal(rank, CollectorRules.CarryRank(xp, 5f, 20f));
+
+    [Fact]
+    public void NeverUpgradesToAnOrbNotSeenYet() => Assert.Equal(1, CollectorRules.CarryRank(100f, 0f, 0f));
+
+    [Fact]
+    public void AltarWearsDownPerEnemyAndStopsAtZero()
+    {
+        Assert.Equal(100f, CollectorRules.AltarHealthAfter(100f, 0, 1f));
+        Assert.Equal(84f, CollectorRules.AltarHealthAfter(100f, 2, 1f), 3);
+        Assert.Equal(0f, CollectorRules.AltarHealthAfter(10f, 5, 10f));
+    }
 }
 
 public class BirdUnstuckTests
