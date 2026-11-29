@@ -181,7 +181,7 @@ internal static class BirdModels
     }
 
     /// <summary>A copy of a textured material from the wizard (so the bird gets the game's lighting), with the bird's texture.</summary>
-    private static Material? MakeMaterial(Component? wizard, Texture2D? texture)
+    internal static Material? MakeMaterial(Component? wizard, Texture2D? texture)
     {
         Material? source = null;
         if (wizard != null)

@@ -452,7 +452,8 @@ internal static class HoarderCharm
     private static void MakeAltar()
     {
         RemoveAltar();
-        _altarLook = new AltarLook(_altar);
+        var body = MissionBonuses.Identity != null ? MissionBonuses.Identity.currentGameplayPlayer : null;
+        _altarLook = new AltarLook(_altar, body != null ? body.transform.position : _altar + Vector3.back, body);
     }
 
     private static void RemoveAltar()
