@@ -84,6 +84,7 @@ public class ArcaneRunner : MonoBehaviour
         try
         {
             TestHotkeys.Update();
+            TestHotkeys.LateUpdate();
         }
         catch (Exception ex)
         {
