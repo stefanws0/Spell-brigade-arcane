@@ -111,8 +111,8 @@ internal static class ArcaneShop
             var masteries = GameUpgrades.Masteries();
             var prices = new System.Collections.Generic.List<string>();
             foreach (ArcaneId id in Enum.GetValues(typeof(ArcaneId)))
-                prices.Add($"{id} {GameUpgrades.Price(progress.Level(id), progress.TotalLevels)}");
-            ModLog.Info($"ArcaneShop: screen opened: {masteries} Mastery/Masteries, unlocked={ArcaneState.IsUnlocked(masteries)}, gold {GameUpgrades.Gold}, game levels bought {GameUpgrades.TotalBought}, next prices: {string.Join(", ", prices)}");
+                prices.Add($"{id} {GameUpgrades.Price(progress.Level(id), progress.TotalLevels, ArcaneState.Def(id).Tier)}");
+            ModLog.Info($"ArcaneShop: screen opened: {masteries} Mastery/Masteries, tier 6 unlocked={ArcaneState.IsUnlocked(Catalog.SixthTier, masteries)}, tier 7 unlocked={ArcaneState.IsUnlocked(Catalog.SeventhTier, masteries)} ({ArcaneState.MasteriesFor(Catalog.SeventhTier, masteries)}/{Progress.UnlockMasteriesSeventh}), gold {GameUpgrades.Gold}, game levels bought {GameUpgrades.TotalBought}, next prices: {string.Join(", ", prices)}");
         }
         catch (Exception ex)
         {
@@ -150,17 +150,21 @@ internal static class ArcaneShop
         return null;
     }
 
-    private static ButtonView View(ArcaneId id, Progress progress, bool unlocked, int gold) =>
-        ButtonView.For(ArcaneState.Def(id), progress, unlocked, gold, GameUpgrades.Price(progress.Level(id), progress.TotalLevels));
+    private static ButtonView View(ArcaneId id, Progress progress, int gameMasteries, int gold)
+    {
+        var def = ArcaneState.Def(id);
+        var unlocked = ArcaneState.IsUnlocked(def.Tier, gameMasteries);
+        return ButtonView.For(def, progress, unlocked, gold, GameUpgrades.Price(progress.Level(id), progress.TotalLevels, def.Tier));
+    }
 
     private static void Refresh()
     {
         var progress = ArcaneState.Current;
         if (progress == null) return;
         ModLog.StepOnce("shop-refresh", "ArcaneShop: first refresh");
-        var unlocked = ArcaneState.IsUnlocked(GameUpgrades.Masteries());
+        var masteries = GameUpgrades.Masteries();
         var gold = GameUpgrades.Gold;
-        foreach (ArcaneId id in Enum.GetValues(typeof(ArcaneId))) ArcaneColumn.Show(id, View(id, progress, unlocked, gold));
+        foreach (ArcaneId id in Enum.GetValues(typeof(ArcaneId))) ArcaneColumn.Show(id, View(id, progress, masteries, gold));
     }
 
     private static void OnHighlight(ArcaneId id)
@@ -175,8 +179,9 @@ internal static class ArcaneShop
             var details = _buyer?.upgradeDetailsUI;
             if (progress == null || details == null) return;
             var masteries = GameUpgrades.Masteries();
-            var view = View(id, progress, ArcaneState.IsUnlocked(masteries), GameUpgrades.Gold);
-            ArcaneDetails.Show(details, ArcaneState.Def(id), view, masteries);
+            var def = ArcaneState.Def(id);
+            var view = View(id, progress, masteries, GameUpgrades.Gold);
+            ArcaneDetails.Show(details, def, view, ArcaneState.MasteriesFor(def.Tier, masteries));
         }
         catch (Exception ex)
         {
@@ -226,7 +231,7 @@ internal static class ArcaneShop
             return;
         }
 
-        var view = View(id, progress, ArcaneState.IsUnlocked(GameUpgrades.Masteries()), GameUpgrades.Gold);
+        var view = View(id, progress, GameUpgrades.Masteries(), GameUpgrades.Gold);
         if (view.Check != BuyResult.Ok)
         {
             Fail(id, view.Check.ToString());

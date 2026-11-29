@@ -4,13 +4,20 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-/// <summary>The sixth tier's enchantments, top to bottom. The names are save keys (save.json): never rename or remove one.</summary>
+/// <summary>
+/// The mod's enchantments: the sixth tier top to bottom, then the seventh. The names are save keys (save.json): never
+/// rename or remove one, and only add new ones at the end.
+/// </summary>
 public enum ArcaneId
 {
     Volley,
     Reach,
     Attunement,
     Alchemy,
+    Collector,
+    Taskmaster,
+    Minionmancer,
+    Overkill,
 }
 
 /// <summary>
@@ -19,14 +26,21 @@ public enum ArcaneId
 /// </summary>
 public sealed class StatGain
 {
-    public StatGain(string stat, float totalPercent, string label)
+    public StatGain(string stat, float totalPercent, string label, bool isGameStat = true)
     {
         Stat = stat;
         TotalPercent = totalPercent;
         Label = label;
+        IsGameStat = isGameStat;
     }
 
     public string Stat { get; }
+
+    /// <summary>
+    /// True for the game's own StatType (sent to the game each mission); false for a stat only this mod uses (the
+    /// seventh tier's, e.g. the Collector's orb value), which the mod applies itself.
+    /// </summary>
+    public bool IsGameStat { get; }
 
     public float TotalPercent { get; }
 
@@ -36,9 +50,17 @@ public sealed class StatGain
 public sealed class EnchantmentDef
 {
     public EnchantmentDef(ArcaneId id, string name, string description, string masteryName, string masteryText, int maxLevel, params StatGain[] gains)
+        : this(id, Catalog.SixthTier, false, name, description, masteryName, masteryText, maxLevel, gains)
+    {
+    }
+
+    public EnchantmentDef(ArcaneId id, int tier, bool comingSoon, string name, string description, string masteryName, string masteryText, int maxLevel, params StatGain[] gains)
     {
         if (maxLevel < 2) throw new ArgumentOutOfRangeException(nameof(maxLevel), maxLevel, "needs at least one stat level plus the Mastery level");
+        if (tier != Catalog.SixthTier && tier != Catalog.SeventhTier) throw new ArgumentOutOfRangeException(nameof(tier), tier, "the mod has tiers 6 and 7");
         Id = id;
+        Tier = tier;
+        ComingSoon = comingSoon;
         Name = name;
         Description = description;
         MasteryName = masteryName;
@@ -48,6 +70,12 @@ public sealed class EnchantmentDef
     }
 
     public ArcaneId Id { get; }
+
+    /// <summary>6 or 7: the column on the Enchantments screen, its unlock rule and its prices.</summary>
+    public int Tier { get; }
+
+    /// <summary>Shown in its column but not for sale yet (its effect isn't built).</summary>
+    public bool ComingSoon { get; }
 
     public string Name { get; }
 
@@ -84,6 +112,13 @@ public static class Catalog
     /// <summary>5 stat levels + the Mastery, like every game enchantment (scan, 18 Nov).</summary>
     public const int DefaultMaxLevel = 6;
 
+    public const int SixthTier = 6;
+
+    public const int SeventhTier = 7;
+
+    /// <summary>The enchantments of one tier, top to bottom (catalog order).</summary>
+    public static IReadOnlyList<EnchantmentDef> InTier(IReadOnlyList<EnchantmentDef> all, int tier) => all.Where(d => d.Tier == tier).ToArray();
+
     public static IReadOnlyList<EnchantmentDef> Build(int maxLevel = DefaultMaxLevel) => new[]
     {
         new EnchantmentDef(ArcaneId.Volley, "Volley",
@@ -108,6 +143,28 @@ public static class Catalog
             maxLevel,
             new StatGain("HealthPotionAmountMultiplier", 50f, "Potion Healing"),
             new StatGain("DropChance", 25f, "Potion Drop Chance")),
+
+        // Seventh tier (spec 29 Nov): levels raise new stats only, each Mastery adds a mechanic the game lacks.
+        new EnchantmentDef(ArcaneId.Collector, SeventhTier, false, "Collector",
+            "XP orbs your <b>Collector</b> brings you are worth more.",
+            "Collector",
+            FormattableString.Invariant($"A <b>bird</b> flies out to grab XP orbs and brings them to you. Hit a <b>Hoarder</b> below <b>{CollectorRules.CharmHealthFraction * 100f:0}% Health</b> to charm it: it banks orbs at an altar, cash them in for <b>{CollectorRules.AltarBonus * 100f:0}% more XP</b> before the stage ends."),
+            maxLevel, new StatGain(CollectorRules.OrbValueStat, 25f, "Collector Orb Value", isGameStat: false)),
+        new EnchantmentDef(ArcaneId.Taskmaster, SeventhTier, true, "Taskmaster",
+            "Side objectives <b>progress faster</b>: circles fill, bars charge and herded llamas walk faster.",
+            "Taskmaster",
+            "Every side objective gets its own helper. <i>Coming soon.</i>",
+            maxLevel, new StatGain("TaskmasterProgress", 25f, "Objective Progress", isGameStat: false)),
+        new EnchantmentDef(ArcaneId.Minionmancer, SeventhTier, true, "Minionmancer",
+            "Your <b>summons and turrets</b> deal more Damage.",
+            "Bloodthirst",
+            "Each kill makes that summon or turret <b>10% bigger and stronger</b>, up to 5 times, until it expires. <i>Coming soon.</i>",
+            maxLevel, new StatGain("MinionDamage", 30f, "Summon & Turret Damage", isGameStat: false)),
+        new EnchantmentDef(ArcaneId.Overkill, SeventhTier, true, "Overkill",
+            "You deal more Damage to <b>elite</b> enemies.",
+            "Overkill",
+            "Damage beyond what kills an enemy <b>jumps to the nearest enemy</b>. <i>Coming soon.</i>",
+            maxLevel, new StatGain("EliteDamage", 25f, "Damage to Elites", isGameStat: false)),
     };
 
     public static EnchantmentDef Get(IReadOnlyList<EnchantmentDef> all, ArcaneId id) => all.First(d => d.Id == id);

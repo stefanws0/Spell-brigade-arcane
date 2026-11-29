@@ -20,5 +20,7 @@ public static class ArcaneText
     public static string Locked(int masteries, int needed) =>
         FormattableString.Invariant($"Activate <b>{needed}</b> Masteries to unlock this tier. You have <b>{masteries}</b>.");
 
+    public static string ComingSoon => "<b>Coming soon</b>: this enchantment can't be bought yet.";
+
     public static string Price(int gold) => gold.ToString(CultureInfo.InvariantCulture);
 }

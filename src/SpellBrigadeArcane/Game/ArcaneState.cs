@@ -30,8 +30,13 @@ internal static class ArcaneState
 
     public static EnchantmentDef Def(ArcaneId id) => Catalog.Get(Defs, id);
 
-    public static bool IsUnlocked(int masteries) =>
-        Progress.IsUnlocked(masteries, Progress.UnlockMasteries, ModConfig.UnlockRow.Value);
+    /// <summary>Sixth tier: the game's Masteries. Seventh tier: the game's plus the sixth tier's.</summary>
+    public static bool IsUnlocked(int tier, int gameMasteries) =>
+        Progress.IsUnlocked(MasteriesFor(tier, gameMasteries), Progress.UnlockThreshold(tier), ModConfig.UnlockRow.Value);
+
+    /// <summary>The Mastery count a tier's unlock rule looks at.</summary>
+    public static int MasteriesFor(int tier, int gameMasteries) =>
+        tier >= Catalog.SeventhTier && Current != null ? gameMasteries + Current.Masteries(Catalog.SixthTier) : gameMasteries;
 
     private static string AsDate(long? ticks)
     {

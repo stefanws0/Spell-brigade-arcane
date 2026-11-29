@@ -8,9 +8,40 @@ public class CatalogTests
     [Fact]
     public void Build_HasTheFourEnchantmentsInColumnOrder()
     {
-        var ids = Catalog.Build().Select(d => d.Id).ToArray();
+        var ids = Catalog.InTier(Catalog.Build(), Catalog.SixthTier).Select(d => d.Id).ToArray();
         Assert.Equal(new[] { ArcaneId.Volley, ArcaneId.Reach, ArcaneId.Attunement, ArcaneId.Alchemy }, ids);
     }
+
+    [Fact]
+    public void SeventhTier_HasItsFourSlotsInSpecOrder()
+    {
+        var ids = Catalog.InTier(Catalog.Build(), Catalog.SeventhTier).Select(d => d.Id).ToArray();
+        Assert.Equal(new[] { ArcaneId.Collector, ArcaneId.Taskmaster, ArcaneId.Minionmancer, ArcaneId.Overkill }, ids);
+    }
+
+    [Fact]
+    public void SeventhTier_OnlyTheCollectorIsForSale()
+    {
+        var seventh = Catalog.InTier(Catalog.Build(), Catalog.SeventhTier);
+        Assert.Equal(new[] { ArcaneId.Collector }, seventh.Where(d => !d.ComingSoon).Select(d => d.Id));
+        Assert.All(Catalog.InTier(Catalog.Build(), Catalog.SixthTier), d => Assert.False(d.ComingSoon));
+    }
+
+    [Fact]
+    public void SeventhTier_RaisesOnlyTheModsOwnStats()
+    {
+        Assert.All(Catalog.InTier(Catalog.Build(), Catalog.SeventhTier), d => Assert.All(d.Gains, g => Assert.False(g.IsGameStat)));
+        Assert.All(Catalog.InTier(Catalog.Build(), Catalog.SixthTier), d => Assert.All(d.Gains, g => Assert.True(g.IsGameStat)));
+    }
+
+    [Fact]
+    public void Collector_LevelsGiveUpTo25PercentOrbValue() =>
+        Assert.Equal(25f, Catalog.Get(Catalog.Build(), ArcaneId.Collector).PercentAt(CollectorRules.OrbValueStat, 5), 4);
+
+    [Fact]
+    public void Tier_OutsideSixAndSeven_Throws() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new EnchantmentDef(ArcaneId.Collector, 8, false, "n", "d", "m", "t", 6, new StatGain("x", 1f, "x", false)));
 
     [Fact]
     public void Levels_AreFiveStatLevelsPlusTheMastery()

@@ -56,6 +56,15 @@ public class ArcaneRunner : MonoBehaviour
 
         try
         {
+            CollectorBird.Update(now);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("collector-bird", ex, now);
+        }
+
+        try
+        {
             BeltHud.Update(now);
         }
         catch (Exception ex)

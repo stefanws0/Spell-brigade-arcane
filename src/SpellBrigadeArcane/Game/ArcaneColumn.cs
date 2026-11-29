@@ -9,12 +9,14 @@ using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 /// <summary>
-/// The sixth tier's column on the Enchantments screen: a copy of Tier V's column without its UpgradeTierUI. Our four
-/// UpgradeButtons keep the game's look, level pips, lock image and animations; clicks go to our actions.
+/// The mod's columns on the Enchantments screen (tier 6, then tier 7): each a copy of Tier V's column without its
+/// UpgradeTierUI. Our UpgradeButtons keep the game's look, level pips, lock image and animations; clicks go to our actions.
 /// </summary>
 internal static class ArcaneColumn
 {
     public const string ColumnName = "ARC_Upgrade_Tier_6";
+
+    public const string SeventhColumnName = "ARC_Upgrade_Tier_7";
 
     /// <summary>Game enchantments whose icons the sixth tier borrows until it has its own (milestone E).</summary>
     private static readonly Dictionary<ArcaneId, UpgradeIdentifier> PlaceholderIcons = new()
@@ -23,6 +25,10 @@ internal static class ArcaneColumn
         [ArcaneId.Reach] = UpgradeIdentifier.PickupRadius,
         [ArcaneId.Attunement] = UpgradeIdentifier.Damage,
         [ArcaneId.Alchemy] = UpgradeIdentifier.HealthRegeneration,
+        [ArcaneId.Collector] = UpgradeIdentifier.XPGain,
+        [ArcaneId.Taskmaster] = UpgradeIdentifier.ReviveSpeed,
+        [ArcaneId.Minionmancer] = UpgradeIdentifier.Size,
+        [ArcaneId.Overkill] = UpgradeIdentifier.CriticalDamage,
     };
 
     private static readonly Dictionary<ArcaneId, UpgradeButton> Buttons = new();
@@ -32,20 +38,60 @@ internal static class ArcaneColumn
 
     private static IntPtr _builtFor;
     private static GameObject? _column;
+    private static GameObject? _seventh;
 
     public static bool IsBuilt(UpgradeBuyerUI buyer) => _column != null && _builtFor == buyer.Pointer;
 
-    /// <summary>Builds the column for this Enchantments screen. The actions get the enchantment that was hovered/clicked.</summary>
+    /// <summary>Builds both columns for this Enchantments screen. The actions get the enchantment that was hovered/clicked.</summary>
     public static void Build(UpgradeBuyerUI buyer, Action<ArcaneId> onHighlight, Action<ArcaneId> onClick, Action<ArcaneId> onMiddleClick)
     {
-        ModLog.Step("ArcaneColumn: building the sixth tier");
         var tiers = buyer.tiers;
         var template = tiers[tiers.Count - 1];
         var parent = template.transform.parent;
-        var old = parent.Find(ColumnName);
-        if (old != null) Object.Destroy(old.gameObject);
+        foreach (var name in new[] { ColumnName, SeventhColumnName })
+        {
+            var old = parent.Find(name);
+            if (old != null) Object.Destroy(old.gameObject);
+        }
+
         Buttons.Clear();
         KeepAlive.Clear();
+        _column = null;
+        _seventh = null;
+        try
+        {
+            _column = BuildColumn(template, ColumnName, Catalog.SixthTier, onHighlight, onClick, onMiddleClick);
+            LinkNavigation(template.upgradeButtons, Catalog.SixthTier);
+        }
+        catch
+        {
+            _column = null;
+            Buttons.Clear();
+            KeepAlive.Clear();
+            throw;
+        }
+
+        _builtFor = buyer.Pointer;
+
+        // The seventh tier is newer: if it can't be built, the sixth keeps working.
+        try
+        {
+            _seventh = BuildColumn(template, SeventhColumnName, Catalog.SeventhTier, onHighlight, onClick, onMiddleClick);
+            LinkNavigation(template.upgradeButtons, Catalog.SeventhTier);
+        }
+        catch (Exception ex)
+        {
+            _seventh = null;
+            foreach (var def in Catalog.InTier(ArcaneState.Defs, Catalog.SeventhTier)) Buttons.Remove(def.Id);
+            ModLog.Error($"ArcaneColumn: could not build the seventh tier; it stays off this session: {ex}");
+        }
+    }
+
+    /// <summary>One column: a copy of Tier V placed last in its row, with this tier's enchantments on its buttons.</summary>
+    private static GameObject BuildColumn(UpgradeTierUI template, string columnName, int tier, Action<ArcaneId> onHighlight, Action<ArcaneId> onClick, Action<ArcaneId> onMiddleClick)
+    {
+        ModLog.Step($"ArcaneColumn: building tier {tier}");
+        var parent = template.transform.parent;
 
         // Made inside an inactive holder, so the copy doesn't wake up while we remove its UpgradeTierUI (it wakes at
         // SetParent, before Prepare; harmless: its events start empty). Same pattern as the Dash mod's stats rows.
@@ -55,7 +101,7 @@ internal static class ArcaneColumn
         try
         {
             column = Object.Instantiate(template.gameObject, holder.transform);
-            column.name = ColumnName;
+            column.name = columnName;
             var tierUi = column.GetComponent<UpgradeTierUI>();
             ModLog.Step("ArcaneColumn: removing the copy's UpgradeTierUI");
             if (tierUi != null) Object.DestroyImmediate(tierUi);
@@ -71,33 +117,39 @@ internal static class ArcaneColumn
         try
         {
             var buttons = column.GetComponentsInChildren<UpgradeButton>(true);
-            var ids = (ArcaneId[])Enum.GetValues(typeof(ArcaneId));
-            if (buttons.Length < ids.Length)
-                throw new InvalidOperationException($"Tier V's column has {buttons.Length} buttons, the sixth tier needs {ids.Length}");
-            for (var i = 0; i < ids.Length; i++) Prepare(buttons[i], ids[i], onHighlight, onClick, onMiddleClick);
+            var ids = Ids(tier);
+            if (buttons.Length < ids.Count)
+                throw new InvalidOperationException($"Tier V's column has {buttons.Length} buttons, tier {tier} needs {ids.Count}");
+            for (var i = 0; i < ids.Count; i++) Prepare(buttons[i], ids[i], onHighlight, onClick, onMiddleClick);
+            for (var i = ids.Count; i < buttons.Length; i++) buttons[i].gameObject.SetActive(false);
 
-            LinkNavigation(template);
-            _column = column;
-            _builtFor = buyer.Pointer;
-            try
+            if (tier == Catalog.SixthTier)
             {
-                LogListeners(template, buttons[0]);
-            }
-            catch (Exception ex)
-            {
-                ModLog.Warn($"ArcaneColumn: could not read the buttons' listeners: {ex.Message}");
+                try
+                {
+                    LogListeners(template, buttons[0]);
+                }
+                catch (Exception ex)
+                {
+                    ModLog.Warn($"ArcaneColumn: could not read the buttons' listeners: {ex.Message}");
+                }
             }
 
-            ModLog.Info($"ArcaneColumn: sixth tier built at {Ui.Path(column.transform)}");
+            ModLog.Info($"ArcaneColumn: tier {tier} built at {Ui.Path(column.transform)}");
+            return column;
         }
         catch
         {
             Object.Destroy(column); // no dead copy of Tier V stays on screen
-            _column = null;
-            Buttons.Clear();
-            KeepAlive.Clear();
             throw;
         }
+    }
+
+    private static List<ArcaneId> Ids(int tier)
+    {
+        var ids = new List<ArcaneId>();
+        foreach (var def in Catalog.InTier(ArcaneState.Defs, tier)) ids.Add(def.Id);
+        return ids;
     }
 
     /// <summary>Logs who listens to the three click events on a game button and on ours (the game's Setup handlers vs. only ours).</summary>
@@ -120,9 +172,9 @@ internal static class ArcaneColumn
         // game's SetLevel would hit its unset Animator. The screen refreshes again when it opens.
         if (!button.isActiveAndEnabled) return;
         button.SetLevel(view.Level, view.MaxLevel);
-        button.SetAffordableState(view.Unlocked && (view.Maxed || view.CanAfford)); // the game shows its maxed buttons as affordable (scan)
+        button.SetAffordableState(view.Unlocked && !view.ComingSoon && (view.Maxed || view.CanAfford)); // the game shows its maxed buttons as affordable (scan)
         var reasons = new Il2CppSystem.Collections.Generic.List<LockReason>();
-        if (!view.Unlocked) reasons.Add(LockReason.NotUnlockedYet);
+        if (!view.Unlocked || view.ComingSoon) reasons.Add(LockReason.NotUnlockedYet);
         button.UpdateLockState(reasons);
     }
 
@@ -167,33 +219,39 @@ internal static class ArcaneColumn
     }
 
     /// <summary>
-    /// If the game links its buttons explicitly (gamepad/keyboard), link ours: up/down within the column, left to the
-    /// Tier V button in the same row, and Tier V's right to ours. Automatic modes find our column on their own.
+    /// If the game links its buttons explicitly (gamepad/keyboard), link one of our columns: up/down within it, left to
+    /// the column before it (Tier V for tier 6, tier 6 for tier 7) in the same row, and that column's right to ours.
+    /// Automatic modes find our columns on their own.
     /// </summary>
-    private static void LinkNavigation(UpgradeTierUI tierV)
+    private static void LinkNavigation(Il2CppSystem.Collections.Generic.List<UpgradeButton> tierV, int tier)
     {
         ModLog.StepOnce("arcane-nav", "ArcaneColumn: navigation");
-        var theirs = tierV.upgradeButtons;
-        if (theirs == null || theirs.Count == 0) return;
-        var mode = theirs[0].Button.navigation.mode;
-        ModLog.Info($"ArcaneColumn: the game's enchantment buttons use navigation mode {mode}");
+        if (tierV == null || tierV.Count == 0) return;
+        var mode = tierV[0].Button.navigation.mode;
+        ModLog.InfoOnce("arcane-nav-mode", $"ArcaneColumn: the game's enchantment buttons use navigation mode {mode}");
         if (mode != Navigation.Mode.Explicit) return;
 
+        var left = new List<UpgradeButton>();
+        if (tier == Catalog.SixthTier)
+            for (var i = 0; i < tierV.Count; i++) left.Add(tierV[i]);
+        else
+            foreach (var id in Ids(tier - 1)) left.Add(Buttons[id]);
+
         var ours = new List<UpgradeButton>();
-        foreach (ArcaneId id in Enum.GetValues(typeof(ArcaneId))) ours.Add(Buttons[id]);
+        foreach (var id in Ids(tier)) ours.Add(Buttons[id]);
         for (var i = 0; i < ours.Count; i++)
         {
             var nav = ours[i].Button.navigation;
             nav.mode = Navigation.Mode.Explicit;
             nav.selectOnUp = i > 0 ? ours[i - 1].Button : null;
             nav.selectOnDown = i < ours.Count - 1 ? ours[i + 1].Button : null;
-            nav.selectOnLeft = i < theirs.Count ? theirs[i].Button : null;
+            nav.selectOnLeft = i < left.Count ? left[i].Button : null;
             ours[i].Button.navigation = nav;
-            if (i < theirs.Count)
+            if (i < left.Count)
             {
-                var back = theirs[i].Button.navigation;
+                var back = left[i].Button.navigation;
                 back.selectOnRight = ours[i].Button;
-                theirs[i].Button.navigation = back;
+                left[i].Button.navigation = back;
             }
         }
     }

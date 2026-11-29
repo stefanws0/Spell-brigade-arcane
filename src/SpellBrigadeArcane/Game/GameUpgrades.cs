@@ -11,6 +11,9 @@ internal static class GameUpgrades
     /// <summary>The sixth tier's InitialCost: <c>Pricing.NextRowStart(250, 300)</c> from Tier IV/V's costs (scan).</summary>
     public const int ArcaneInitialCost = 360;
 
+    /// <summary>The seventh tier's InitialCost: one more row-step, <c>Pricing.NextRowStart(300, 360)</c>.</summary>
+    public const int SeventhInitialCost = 432;
+
     /// <summary>
     /// True once the game's player and its enchantment manager exist and are initialised, i.e. the game's save is
     /// loaded. Before that, gold and the reset stamp are placeholders.
@@ -70,10 +73,11 @@ internal static class GameUpgrades
     /// The game's own price formula (scan: initial + initial/2 × bought + floor(35 × 1.025^total)) for a sixth-tier
     /// level: every level bought, the game's and the sixth tier's, raises it like a game purchase does.
     /// </summary>
-    public static int Price(int levelOfThisEnchantment, int sixthTierLevels)
+    public static int Price(int levelOfThisEnchantment, int modLevels, int tier = Core.Catalog.SixthTier)
     {
         var manager = Manager;
-        return manager.CalculateCost(ArcaneInitialCost, levelOfThisEnchantment, manager.GetNumberOfUpgrades() + sixthTierLevels);
+        var initial = tier >= Core.Catalog.SeventhTier ? SeventhInitialCost : ArcaneInitialCost;
+        return manager.CalculateCost(initial, levelOfThisEnchantment, manager.GetNumberOfUpgrades() + modLevels);
     }
 
     /// <summary>A game enchantment's configuration (for its icon), or null.</summary>

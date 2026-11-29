@@ -37,6 +37,12 @@ internal static class MissionBonuses
     /// <summary>Reach's Mastery is owned (or set by TestLevels) and not cursed off this mission.</summary>
     public static bool LongShotActive { get; private set; }
 
+    /// <summary>The Collector's Mastery is owned (or set by TestLevels) and not cursed off this mission: the bird flies.</summary>
+    public static bool CollectorActive { get; private set; }
+
+    /// <summary>The Collector's level bonus on orbs the bird brings, in percent (0 without levels).</summary>
+    public static float CollectorOrbPercent { get; private set; }
+
     public static void Tick(float now)
     {
         if (now < _next) return;
@@ -46,6 +52,7 @@ internal static class MissionBonuses
         {
             PotionBeltActive = false;
             LongShotActive = false;
+            CollectorActive = false;
             ModLog.StepOnce("bonus-find", "MissionBonuses: first FindObjectsOfType");
             _identity = PlayerAccess.LocalIdentity();
             if (_identity == null)
@@ -95,6 +102,8 @@ internal static class MissionBonuses
         _prism = ArcaneState.Def(ArcaneId.Attunement).HasMastery(levelOf(ArcaneId.Attunement)) ? new PrismTracker() : null;
         PotionBeltActive = ArcaneState.Def(ArcaneId.Alchemy).HasMastery(levelOf(ArcaneId.Alchemy));
         LongShotActive = ArcaneState.Def(ArcaneId.Reach).HasMastery(levelOf(ArcaneId.Reach));
+        CollectorActive = ArcaneState.Def(ArcaneId.Collector).HasMastery(levelOf(ArcaneId.Collector));
+        CollectorOrbPercent = RunBonuses.ModStat(ArcaneState.Defs, levelOf, CollectorRules.OrbValueStat);
 
         var stats = identity.stats;
         var modifiers = new List<(StatType, float)>();
@@ -106,7 +115,8 @@ internal static class MissionBonuses
         }
 
         ModLog.Info($"MissionBonuses: levels {Describe(levelOf)}; {modifiers.Count} character bonus(es) to send, " +
-                    $"{_spellBonuses.Count} per-spell bonus(es), Prism {(_prism != null ? "on" : "off")}, Potion Belt {(PotionBeltActive ? "on" : "off")}, Long Shot {(LongShotActive ? "on" : "off")}.");
+                    $"{_spellBonuses.Count} per-spell bonus(es), Prism {(_prism != null ? "on" : "off")}, Potion Belt {(PotionBeltActive ? "on" : "off")}, Long Shot {(LongShotActive ? "on" : "off")}, " +
+                    FormattableString.Invariant($"Collector {(CollectorActive ? "on" : "off")} (orb value +{CollectorOrbPercent:0.#}%)."));
         if (modifiers.Count > 0)
         {
             _verifyAt = now + VerifyDelay;
@@ -241,6 +251,8 @@ internal static class MissionBonuses
         _prism = null;
         PotionBeltActive = false;
         LongShotActive = false;
+        CollectorActive = false;
+        CollectorOrbPercent = 0f;
         SpellsDone.Clear();
         VerifyStats.Clear();
     }
