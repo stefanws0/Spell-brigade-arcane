@@ -116,17 +116,43 @@ public class BirdFlightTests
     }
 
     [Fact]
-    public void VelocityChangesGradually()
+    public void FacesWhereItFliesAndTurnsGradually()
     {
         var bird = new BirdBrain(new Vector3(0f, BirdBrain.Height, 0f));
-        var orbs = new[] { new OrbSpot(1, new Vector3(-15f, 0f, 0f)) };
-        var previous = bird.Velocity;
-        for (var i = 0; i < 120; i++)
+        var orbs = new[] { new OrbSpot(1, new Vector3(-15f, 0f, -6f)) };
+        var previous = bird.Heading;
+        for (var i = 0; i < 240; i++)
         {
             bird.Tick(Dt, Vector3.Zero, orbs);
-            Assert.True((bird.Velocity - previous).Length() <= BirdBrain.Acceleration * Dt + 0.001f);
-            previous = bird.Velocity;
+            Assert.Equal(1f, bird.Heading.Length(), 3);
+            Assert.True(Vector3.Dot(Vector3.Normalize(bird.Velocity), bird.Heading) > 0.999f, "velocity along the heading");
+            var turned = MathF.Acos(Math.Clamp(Vector3.Dot(previous, bird.Heading), -1f, 1f));
+            Assert.True(turned <= BirdBrain.MaxTurnRate * Dt + 0.01f, $"turned {turned} in one tick");
+            previous = bird.Heading;
         }
+    }
+
+    [Fact]
+    public void NeverHovers()
+    {
+        var bird = new BirdBrain(new Vector3(0f, BirdBrain.Height, 0f));
+        var orbs = new[] { new OrbSpot(1, new Vector3(6f, 0f, 0f)) };
+        for (var i = 0; i < 600; i++)
+        {
+            bird.Tick(Dt, Vector3.Zero, orbs);
+            Assert.True(bird.Airspeed >= BirdBrain.MinSpeed - 0.001f);
+        }
+    }
+
+    [Fact]
+    public void LoopsAroundTheWizardAtOrbitDistance()
+    {
+        var bird = new BirdBrain(new Vector3(0f, BirdBrain.Height, 0f));
+        for (var i = 0; i < 600; i++) bird.Tick(Dt, Vector3.Zero, Array.Empty<OrbSpot>());
+        var r = new Vector2(bird.Position.X, bird.Position.Z).Length();
+        Assert.InRange(r, BirdBrain.OrbitRadius * 0.6f, BirdBrain.OrbitRadius * 1.6f);
+        Assert.InRange(bird.Position.Y, BirdBrain.Height - 1f, BirdBrain.Height + 1f);
+        Assert.True(MathF.Abs(bird.YawRate) > 0.3f, "it keeps turning around the wizard");
     }
 }
 

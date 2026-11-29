@@ -30,11 +30,29 @@ public sealed class BirdBrain
 {
     public const float Speed = 9f;
 
-    /// <summary>How fast the bird changes velocity (units/s²): it turns in curves instead of snapping.</summary>
-    public const float Acceleration = 22f;
+    /// <summary>How fast the bird speeds up or slows down along its flight line (units/s²).</summary>
+    public const float Acceleration = 12f;
 
-    /// <summary>Within this distance of where it is going the bird slows down to land on it.</summary>
-    public const float SlowRadius = 3f;
+    /// <summary>A bird can't hover: it always keeps at least this airspeed and turns instead of stopping.</summary>
+    public const float MinSpeed = 3f;
+
+    /// <summary>Speed while circling the wizard with nothing to fetch.</summary>
+    public const float LoiterSpeed = 5.5f;
+
+    /// <summary>
+    /// The sideways (centripetal) acceleration a turn may take, units/s². At airspeed v the bird turns at most
+    /// MaxLateralAccel / v radians per second, so it turns tight when slow and in wide arcs when fast, like a real bird.
+    /// </summary>
+    public const float MaxLateralAccel = 22f;
+
+    /// <summary>The turn-rate cap at low speed (radians per second).</summary>
+    public const float MaxTurnRate = 5f;
+
+    /// <summary>Within this distance of an orb or the wizard the bird slows down to make the catch.</summary>
+    public const float ApproachDistance = 5f;
+
+    /// <summary>Steepest climb or dive (radians from level).</summary>
+    public const float MaxPitch = 1.05f; // 60°
 
     /// <summary>The bird cruises at <see cref="Height"/> and only dives in this last stretch (ground distance) to an orb.</summary>
     public const float SwoopDistance = 6f;
@@ -49,15 +67,13 @@ public sealed class BirdBrain
     public const float MinOrbDistance = 4f;
 
     public const float Height = 2.5f;
-    public const float OrbitRadius = 2.5f;
-    public const float OrbitSpeed = 1.1f; // radians per second
+    public const float OrbitRadius = 3.5f;
     public const int MaxCapacity = 3;
 
     /// <summary>Farther than this from the owner (new stage, teleport), the bird jumps back to them.</summary>
     public const float LeashDistance = 45f;
 
     private readonly List<int> _carried = new();
-    private float _orbitAngle;
 
     public BirdBrain(Vector3 start, int capacity = MaxCapacity)
     {
@@ -72,8 +88,22 @@ public sealed class BirdBrain
 
     public Vector3 Position { get; private set; }
 
-    /// <summary>Current velocity, for the game layer to bank and flap with.</summary>
-    public Vector3 Velocity { get; private set; }
+    /// <summary>Current velocity: always along <see cref="Heading"/>, the bird faces where it flies.</summary>
+    public Vector3 Velocity => Heading * Airspeed;
+
+    /// <summary>The direction the bird flies and faces (unit length).</summary>
+    public Vector3 Heading { get; private set; } = Vector3.UnitZ;
+
+    public float Airspeed { get; private set; } = LoiterSpeed;
+
+    /// <summary>How fast it is turning left/right this tick, radians per second (positive = clockwise seen from above).</summary>
+    public float YawRate { get; private set; }
+
+    /// <summary>
+    /// How hard it works its wings, 0..1: full when climbing, speeding up or flying slowly, none when gliding down or
+    /// slowing (the game layer beats the wings with it, and holds them still for a glide at 0).
+    /// </summary>
+    public float Effort { get; private set; }
 
     public int? Target { get; private set; }
 
@@ -96,7 +126,7 @@ public sealed class BirdBrain
         if (Vector3.Distance(Position, owner) > LeashDistance)
         {
             Position = owner + new Vector3(0f, Height, 0f);
-            Velocity = Vector3.Zero;
+            Airspeed = LoiterSpeed;
             Target = null;
             if (State == BirdState.Fetching) State = _carried.Count > 0 ? BirdState.Returning : BirdState.Idle;
         }
@@ -106,9 +136,7 @@ public sealed class BirdBrain
         switch (State)
         {
             case BirdState.Idle:
-                _orbitAngle += OrbitSpeed * dt;
-                var orbit = owner + new Vector3(System.MathF.Cos(_orbitAngle) * OrbitRadius, Height, System.MathF.Sin(_orbitAngle) * OrbitRadius);
-                MoveTowards(orbit, dt);
+                Loiter(owner, dt);
                 Target = Nearest(Position, owner, orbs);
                 if (Target != null) State = BirdState.Fetching;
                 break;
@@ -122,7 +150,7 @@ public sealed class BirdBrain
                     break;
                 }
 
-                MoveTowards(SwoopPoint(spot.Value.Position, owner), dt);
+                FlyTo(SwoopPoint(spot.Value.Position, owner), Speed, dt);
                 if (Vector3.Distance(Position, spot.Value.Position + new Vector3(0f, GrabHeight, 0f)) <= PickupRange)
                 {
                     picked = spot.Value.Key;
@@ -135,7 +163,7 @@ public sealed class BirdBrain
 
             case BirdState.Returning:
                 var home = owner + new Vector3(0f, Height * 0.5f, 0f);
-                MoveTowards(home, dt);
+                FlyTo(home, Speed, dt, Speed * 0.75f); // the wizard keeps moving: hand over on the fly
                 if (Vector3.Distance(Position, home) <= DeliverRange)
                 {
                     delivered = _carried.Count > 0;
@@ -159,24 +187,100 @@ public sealed class BirdBrain
         return new Vector3(orb.X, low + (high - low) * t, orb.Z);
     }
 
-    /// <summary>Steers like a flier: the velocity turns towards the goal at <see cref="Acceleration"/>, easing off close to it.</summary>
-    private void MoveTowards(Vector3 target, float dt)
+    /// <summary>
+    /// Circles the wizard: flies along the circle's tangent and leans in or out to hold <see cref="OrbitRadius"/> and
+    /// <see cref="Height"/>, so it loops smoothly instead of chasing a moving point.
+    /// </summary>
+    private void Loiter(Vector3 owner, float dt)
+    {
+        var offset = Flat(Position - owner);
+        var r = offset.Length();
+        var radial = r > 0.01f ? offset / r : new Vector3(1f, 0f, 0f);
+        var tangent = new Vector3(radial.Z, 0f, -radial.X); // clockwise seen from above
+        var pull = System.Math.Clamp((r - OrbitRadius) / OrbitRadius * 1.5f, -1.5f, 2f);
+        var climb = System.Math.Clamp((owner.Y + Height - Position.Y) * 0.5f, -0.6f, 0.6f);
+        var direction = tangent - radial * pull + new Vector3(0f, climb, 0f);
+        Steer(direction, r > OrbitRadius * 2.5f ? Speed : LoiterSpeed, dt);
+    }
+
+    /// <summary>Flies to a point: slows into the approach (more when it has to turn hard) so it can make the catch.</summary>
+    private void FlyTo(Vector3 target, float cruise, float dt, float slowest = MinSpeed)
     {
         var delta = target - Position;
         var distance = delta.Length();
-        if (distance <= 0.0001f)
+        if (distance < 0.001f)
         {
-            Velocity = Vector3.Zero;
+            Steer(Heading, MinSpeed, dt);
             return;
         }
 
-        var desired = delta / distance * (Speed * System.MathF.Min(1f, distance / SlowRadius));
-        var change = desired - Velocity;
-        var maxChange = Acceleration * dt;
-        var changeLength = change.Length();
-        Velocity = changeLength <= maxChange ? desired : Velocity + change / changeLength * maxChange;
-        var move = Velocity * dt;
-        Position = move.Length() >= distance ? target : Position + move;
+        var direction = delta / distance;
+        var aligned = System.Math.Clamp(Vector3.Dot(Heading, direction), -1f, 1f);
+        var near = System.Math.Clamp(distance / ApproachDistance, 0f, 1f);
+        if (aligned < 0.7f) slowest = MinSpeed; // it overshot: brake and turn tight instead of circling
+        var speed = slowest + (cruise - slowest) * near * (0.35f + 0.65f * (aligned + 1f) / 2f);
+        Steer(direction, speed, dt);
+    }
+
+    /// <summary>
+    /// One tick of flight: turns the heading towards <paramref name="direction"/> no faster than the turn rate the
+    /// airspeed allows, keeps the climb within <see cref="MaxPitch"/>, eases the airspeed towards
+    /// <paramref name="wantedSpeed"/> (never below <see cref="MinSpeed"/>) and moves forward along the heading.
+    /// </summary>
+    private void Steer(Vector3 direction, float wantedSpeed, float dt)
+    {
+        var wanted = direction.LengthSquared() > 1e-8f ? Vector3.Normalize(direction) : Heading;
+        wanted = LimitPitch(wanted);
+        var before = Heading;
+        var maxTurn = System.MathF.Min(MaxTurnRate, MaxLateralAccel / System.MathF.Max(Airspeed, 0.1f)) * dt;
+        var angle = System.MathF.Acos(System.Math.Clamp(Vector3.Dot(before, wanted), -1f, 1f));
+        Vector3 heading;
+        if (angle <= maxTurn || angle < 1e-5f)
+        {
+            heading = wanted;
+        }
+        else
+        {
+            var axis = Vector3.Cross(before, wanted);
+            if (axis.LengthSquared() < 1e-10f) axis = Vector3.UnitY; // straight behind: turn level
+            heading = Vector3.Transform(before, Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), maxTurn));
+        }
+
+        Heading = Vector3.Normalize(LimitPitch(heading));
+        YawRate = Yaw(before, Heading) / dt;
+
+        var target = System.MathF.Max(MinSpeed, wantedSpeed);
+        var oldSpeed = Airspeed;
+        var change = System.Math.Clamp(target - Airspeed, -Acceleration * dt, Acceleration * dt);
+        Airspeed = System.MathF.Max(MinSpeed, Airspeed + change);
+        Position += Heading * Airspeed * dt;
+
+        var climbing = Heading.Y;
+        var speedingUp = (Airspeed - oldSpeed) / (Acceleration * dt);
+        var slow = 1f - System.Math.Clamp((Airspeed - MinSpeed) / (LoiterSpeed - MinSpeed), 0f, 1f);
+        var effort = 0.35f + climbing * 2.5f + speedingUp * 0.5f + slow * 0.5f;
+        if (climbing < -0.2f) effort = 0f; // a dive is a glide
+        Effort = System.Math.Clamp(effort, 0f, 1f);
+    }
+
+    private static Vector3 LimitPitch(Vector3 v)
+    {
+        var flat = Flat(v);
+        var flatLength = flat.Length();
+        var maxY = System.MathF.Tan(MaxPitch) * System.MathF.Max(flatLength, 0.05f);
+        if (flatLength < 0.05f) flat = new Vector3(0f, 0f, 0.05f);
+        return new Vector3(flat.X, System.Math.Clamp(v.Y, -maxY, maxY), flat.Z);
+    }
+
+    /// <summary>Signed change of heading seen from above, radians (positive = clockwise, as Unity's yaw).</summary>
+    private static float Yaw(Vector3 from, Vector3 to)
+    {
+        var a = System.MathF.Atan2(from.X, from.Z);
+        var b = System.MathF.Atan2(to.X, to.Z);
+        var d = b - a;
+        while (d > System.MathF.PI) d -= 2f * System.MathF.PI;
+        while (d < -System.MathF.PI) d += 2f * System.MathF.PI;
+        return d;
     }
 
     private static OrbSpot? Find(IReadOnlyList<OrbSpot> orbs, int? key)

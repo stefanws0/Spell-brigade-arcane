@@ -19,9 +19,11 @@ internal static class CollectorBird
     private const float WingFlapSpeed = 11f;
     private const float WingFlapAngle = 40f;
     private const float BodyScale = 1.6f;
-    private const float MaxBank = 40f; // degrees of roll in a hard turn
+    private const float MaxBank = 55f; // degrees of roll in the hardest turn
+    private const float Gravity = 9.81f;
+    private const float GlideAngle = 6f; // wings held just above level in a glide
     private const float MaxPitch = 30f;
-    private const float PoseSmoothing = 8f;
+    private const float PoseSmoothing = 10f;
     private const float CarrySwell = 0.35f; // +35% size when full
     private static readonly Color FullTint = new(1f, 0.8f, 0.3f); // warm orb gold
     private static readonly Color FullGlow = new(0.6f, 0.45f, 0.1f);
@@ -42,10 +44,11 @@ internal static class CollectorBird
     private static int _stage;
     private static int _modelStage;
     private static bool _meshModel;
-    private static float _heading;
     private static float _bank;
     private static float _pitch;
     private static float _flapPhase;
+    private static float _effort;
+    private static float _flapWeight = 1f;
     private static ExperienceOrbAttractor? _attractor;
     private static ICanAttractExperience? _attractorTarget;
     private static int _fetched;
@@ -94,7 +97,7 @@ internal static class CollectorBird
         var step = brain.Tick(dt, ToNumerics(owner), Spots);
         var position = ToUnity(brain.Position);
         _bird.transform.position = position;
-        Pose(ToUnity(brain.Velocity), dt, brain.Carried.Count > 0);
+        Pose(brain, dt, brain.Carried.Count > 0);
         ShowCarried(brain.Carried.Count, now);
 
         if (step.Picked != null) _fetched++;
@@ -252,46 +255,42 @@ internal static class CollectorBird
     }
 
     /// <summary>
-    /// Turns the bird to where it flies, banks it into turns and pitches it up or down with its climb, all smoothed.
-    /// Wings beat fast when climbing or carrying, slowly when cruising, and are held still in a dive (a glide).
+    /// Poses the bird the way a real one flies: it faces exactly where it is going (the brain only ever flies forward),
+    /// banks into a turn by the angle the turn needs (tan(bank) = sideways acceleration / g), noses up in a climb and
+    /// down in a dive, beats its wings harder when climbing, speeding up or flying slow, and holds them out to glide
+    /// when diving or easing off.
     /// </summary>
-    private static void Pose(Vector3 velocity, float dt, bool carrying)
+    private static void Pose(BirdBrain brain, float dt, bool carrying)
     {
         if (_bird == null || _pose == null || !(dt > 0f)) return;
-        var flat = new Vector3(velocity.x, 0f, velocity.z);
-        var speed = flat.magnitude;
-        var turnRate = 0f;
-        if (speed > 0.3f)
-        {
-            var heading = Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg;
-            turnRate = Mathf.DeltaAngle(_heading, heading) / dt;
-            _heading = Mathf.LerpAngle(_heading, heading, 1f - Mathf.Exp(-PoseSmoothing * 1.5f * dt));
-        }
+        var heading = brain.Heading;
+        _bird.transform.rotation = Quaternion.Euler(0f, Mathf.Atan2(heading.X, heading.Z) * Mathf.Rad2Deg, 0f);
 
-        _bird.transform.rotation = Quaternion.Euler(0f, _heading, 0f);
+        var sideways = brain.YawRate * brain.Airspeed; // centripetal acceleration of the turn
+        var targetBank = -Mathf.Clamp(Mathf.Atan(sideways / Gravity) * Mathf.Rad2Deg, -MaxBank, MaxBank);
+        var targetPitch = -Mathf.Asin(Mathf.Clamp(heading.Y, -1f, 1f)) * Mathf.Rad2Deg * 0.8f;
         var smoothing = 1f - Mathf.Exp(-PoseSmoothing * dt);
-        var targetBank = Mathf.Clamp(-turnRate * 0.25f, -MaxBank, MaxBank);
-        var targetPitch = speed > 0.3f || Mathf.Abs(velocity.y) > 0.3f
-            ? Mathf.Clamp(-Mathf.Atan2(velocity.y, Mathf.Max(speed, 0.5f)) * Mathf.Rad2Deg, -MaxPitch, MaxPitch)
-            : 0f;
         _bank = Mathf.Lerp(_bank, targetBank, smoothing);
-        _pitch = Mathf.Lerp(_pitch, targetPitch, smoothing);
+        _pitch = Mathf.Lerp(_pitch, Mathf.Clamp(targetPitch, -MaxPitch, MaxPitch), smoothing);
         _pose.localRotation = Quaternion.Euler(_pitch, 0f, _bank);
 
-        var diving = velocity.y < -2f;
-        var climbing = velocity.y > 1f;
-        var beat = diving ? 0f : climbing || carrying ? WingFlapSpeed * 1.4f : WingFlapSpeed * (speed > 4f ? 0.8f : 1f);
-        _flapPhase += beat * dt;
-        var angle = diving ? -WingFlapAngle * 0.35f : Mathf.Sin(_flapPhase) * WingFlapAngle;
+        var effort = Mathf.Clamp01(brain.Effort + (carrying ? 0.15f : 0f));
+        _effort = Mathf.Lerp(_effort, effort, 1f - Mathf.Exp(-4f * dt));
+        _flapWeight = Mathf.MoveTowards(_flapWeight, _effort > 0.08f ? 1f : 0f, dt * 2.5f); // ease into and out of a glide
+        _flapPhase += WingFlapSpeed * (0.7f + 0.6f * _effort) * dt;
+        var amplitude = WingFlapAngle * (0.45f + 0.55f * _effort);
+
+        // A quick downstroke and a slower upstroke, like a real wingbeat.
+        var wave = Mathf.Sin(_flapPhase) + 0.25f * Mathf.Sin(2f * _flapPhase);
+        var angle = Mathf.Lerp(GlideAngle, wave / 1.2f * amplitude, _flapWeight);
         if (_leftWing != null) _leftWing.localRotation = Quaternion.Euler(0f, 0f, -angle);
         if (_rightWing != null) _rightWing.localRotation = Quaternion.Euler(0f, 0f, angle);
 
-        // A Meshy model is one piece: its wings are bent at the shoulders, and the body bobs against the beat.
+        // A Meshy model is one piece: its wings are bent at the shoulders, and the body lifts on each downstroke.
         if (_meshModel && _body != null)
         {
             BirdModels.Flap(_modelStage, angle * MeshFlapScale + MeshFlapLift);
-            var pulse = diving ? 0f : Mathf.Sin(_flapPhase);
-            _body.localPosition = new Vector3(0f, -pulse * 0.05f, 0f);
+            _body.localPosition = new Vector3(0f, -Mathf.Cos(_flapPhase) * 0.05f * _flapWeight, 0f);
         }
     }
 
