@@ -145,7 +145,7 @@ internal static class MissionBonuses
 
         ModLog.Info($"MissionBonuses: levels {Describe(levelOf)}; {modifiers.Count} character bonus(es) to send, " +
                     $"{_spellBonuses.Count} per-spell bonus(es), Prism {(_prism != null ? "on" : "off")}, Potion Belt {(PotionBeltActive ? "on" : "off")}, Long Shot {(LongShotActive ? "on" : "off")}, " +
-                    FormattableString.Invariant($"Collector {(CollectorActive ? "on" : "off")} (orb value +{CollectorOrbPercent:0.#}%, {CollectorCapacity} per trip, Hoarder Charm {(HoarderCharmActive ? "on" : "off")}), " +
+                    FormattableString.Invariant($"Collector {(CollectorActive ? "on" : "off")} (orb value +{CollectorOrbPercent:0.#}%, {CollectorCapacity} per trip, Hoarder Charm {(HoarderCharmActive ? "on" : "off")}), ") +
                     FormattableString.Invariant($"minion Damage +{MinionDamagePercent:0.#}% (Bloodthirst {(BloodthirstActive ? "on" : "off")}), elite Damage +{EliteDamagePercent:0.#}% (Overkill {(OverkillActive ? "on" : "off")})."));
         if (modifiers.Count > 0)
         {
