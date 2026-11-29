@@ -21,7 +21,7 @@ public static class CollectorRules
     public static int Stage(int level) => Math.Max(1, Capacity(level));
 
     /// <summary>How big the bird is at a stage (1, 2 or 3).</summary>
-    public static float StageScale(int stage) => stage switch { <= 1 => 1f, 2 => 1.3f, _ => 1.6f };
+    public static float StageScale(int stage) => stage switch { <= 1 => 1f, 2 => 1.15f, _ => 1.3f };
 
     /// <summary>
     /// An orb's XP after the Collector's level bonus (<paramref name="percent"/>, e.g. 25 for +25%). Bad input (negative,

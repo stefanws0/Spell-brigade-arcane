@@ -129,3 +129,55 @@ public class BirdFlightTests
         }
     }
 }
+
+public class WingFlapTests
+{
+    private static readonly Vector3[] Bird =
+    {
+        new(0f, 0f, 0f), // body centre
+        new(0.1f, 0.2f, 0f), // body, inside the shoulder
+        new(1f, 0f, 0f), // right wing tip
+        new(-1f, 0f, 0f), // left wing tip
+    };
+
+    [Fact]
+    public void BodyStaysAndBothWingTipsRise()
+    {
+        var flap = new WingFlap(Bird, Array.Empty<Vector3>());
+        var outV = new Vector3[Bird.Length];
+        flap.Apply(30f, outV, Array.Empty<Vector3>());
+        Assert.Equal(Bird[0], outV[0]);
+        Assert.Equal(Bird[1], outV[1]);
+        Assert.True(outV[2].Y > 0.2f);
+        Assert.True(outV[3].Y > 0.2f);
+        Assert.Equal(outV[2].Y, outV[3].Y, 4); // symmetric
+        Assert.Equal(-outV[2].X, outV[3].X, 4);
+    }
+
+    [Fact]
+    public void NegativeAngleLowersWings()
+    {
+        var flap = new WingFlap(Bird, Array.Empty<Vector3>());
+        var outV = new Vector3[Bird.Length];
+        flap.Apply(-30f, outV, Array.Empty<Vector3>());
+        Assert.True(outV[2].Y < -0.2f);
+    }
+
+    [Fact]
+    public void ZeroAngleIsTheModel()
+    {
+        var flap = new WingFlap(Bird, Array.Empty<Vector3>());
+        var outV = new Vector3[Bird.Length];
+        flap.Apply(0f, outV, Array.Empty<Vector3>());
+        Assert.Equal(Bird, outV);
+    }
+
+    [Fact]
+    public void WeightIsSmoothFromShoulderOut()
+    {
+        var flap = new WingFlap(Bird, Array.Empty<Vector3>());
+        Assert.Equal(0f, flap.Weight(flap.Shoulder));
+        Assert.Equal(1f, flap.Weight(flap.Shoulder + flap.Blend));
+        Assert.InRange(flap.Weight(flap.Shoulder + flap.Blend / 2f), 0.4f, 0.6f);
+    }
+}

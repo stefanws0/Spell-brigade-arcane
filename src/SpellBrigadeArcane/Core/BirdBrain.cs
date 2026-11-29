@@ -28,10 +28,10 @@ public readonly record struct BirdStep(int? Picked, bool Delivered);
 /// </summary>
 public sealed class BirdBrain
 {
-    public const float Speed = 14f;
+    public const float Speed = 9f;
 
     /// <summary>How fast the bird changes velocity (units/s²): it turns in curves instead of snapping.</summary>
-    public const float Acceleration = 38f;
+    public const float Acceleration = 22f;
 
     /// <summary>Within this distance of where it is going the bird slows down to land on it.</summary>
     public const float SlowRadius = 3f;
@@ -50,7 +50,7 @@ public sealed class BirdBrain
 
     public const float Height = 2.5f;
     public const float OrbitRadius = 2.5f;
-    public const float OrbitSpeed = 1.6f; // radians per second
+    public const float OrbitSpeed = 1.1f; // radians per second
     public const int MaxCapacity = 3;
 
     /// <summary>Farther than this from the owner (new stage, teleport), the bird jumps back to them.</summary>

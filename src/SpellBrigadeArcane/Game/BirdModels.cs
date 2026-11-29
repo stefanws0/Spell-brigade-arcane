@@ -15,16 +15,53 @@ using Object = UnityEngine.Object;
 /// </summary>
 internal static class BirdModels
 {
-    private const float ModelSize = 1.3f; // the model's largest side in the world at stage 1 (before StageScale)
+    private const float ModelSize = 0.75f; // the model's largest side in the world at stage 1 (before StageScale)
 
     private static readonly Dictionary<int, Mesh?> Meshes = new();
     private static readonly Dictionary<int, Texture2D?> Textures = new();
+    private static readonly Dictionary<int, Flapper> Flappers = new();
+
+    /// <summary>A model's wing bender plus reusable buffers, so a flap allocates nothing but Unity's own copy.</summary>
+    private sealed class Flapper
+    {
+        public Flapper(Mesh mesh, WingFlap flap, int count, bool hasNormals)
+        {
+            Mesh = mesh;
+            Flap = flap;
+            Vertices = new System.Numerics.Vector3[count];
+            Normals = hasNormals ? new System.Numerics.Vector3[count] : Array.Empty<System.Numerics.Vector3>();
+            UnityVertices = new Vector3[count];
+            UnityNormals = hasNormals ? new Vector3[count] : Array.Empty<Vector3>();
+        }
+
+        public Mesh Mesh { get; }
+        public WingFlap Flap { get; }
+        public System.Numerics.Vector3[] Vertices { get; }
+        public System.Numerics.Vector3[] Normals { get; }
+        public Vector3[] UnityVertices { get; }
+        public Vector3[] UnityNormals { get; }
+    }
+
+    /// <summary>Bends the wings of a stage's model (the one <see cref="Make"/> returned) to an angle; positive lifts them.</summary>
+    public static void Flap(int stage, float degrees)
+    {
+        if (!Flappers.TryGetValue(stage, out var f) || f.Mesh == null) return;
+        f.Flap.Apply(degrees, f.Vertices, f.Normals);
+        for (var i = 0; i < f.Vertices.Length; i++) f.UnityVertices[i] = new Vector3(f.Vertices[i].X, f.Vertices[i].Y, f.Vertices[i].Z);
+        f.Mesh.vertices = f.UnityVertices;
+        if (f.Normals.Length > 0)
+        {
+            for (var i = 0; i < f.Normals.Length; i++) f.UnityNormals[i] = new Vector3(f.Normals[i].X, f.Normals[i].Y, f.Normals[i].Z);
+            f.Mesh.normals = f.UnityNormals;
+        }
+    }
 
     private static string Folder => Path.Combine(Path.GetDirectoryName(typeof(BirdModels).Assembly.Location) ?? ".", "birds");
 
     /// <summary>The model for a stage under a new object, or null when no model file is there (or it can't be read).</summary>
-    public static Transform? Make(int stage, Component? wizard)
+    public static Transform? Make(int stage, Component? wizard, out int modelStage)
     {
+        modelStage = 0;
         for (var s = stage; s >= 1; s--)
         {
             var mesh = LoadMesh(s);
@@ -35,6 +72,7 @@ internal static class BirdModels
             var material = MakeMaterial(wizard, LoadTexture(s));
             if (material != null) renderer.sharedMaterial = material;
             model.transform.localScale = Vector3.one * ModelSize;
+            modelStage = s;
             return model.transform;
         }
 
@@ -71,6 +109,9 @@ internal static class BirdModels
                 if (obj.Normals.Length != vertices.Length) mesh.RecalculateNormals();
                 mesh.RecalculateBounds();
                 mesh.hideFlags = HideFlags.DontUnloadUnusedAsset; // survives the game's asset clean-up between stages
+                mesh.MarkDynamic(); // its wings are bent every frame
+                var hasNormals = obj.Normals.Length == obj.Vertices.Length;
+                Flappers[stage] = new Flapper(mesh, new WingFlap(obj.Vertices, hasNormals ? obj.Normals : Array.Empty<System.Numerics.Vector3>()), obj.Vertices.Length, hasNormals);
                 ModLog.Info($"BirdModels: loaded {Path.GetFileName(path)} ({vertices.Length} vertices, {obj.Triangles.Length / 3} triangles).");
             }
             catch (Exception ex)

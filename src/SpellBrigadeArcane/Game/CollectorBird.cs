@@ -16,12 +16,14 @@ using Object = UnityEngine.Object;
 internal static class CollectorBird
 {
     private const float CarryOffset = -0.6f; // carried orbs hang just below the bird
-    private const float WingFlapSpeed = 14f;
+    private const float WingFlapSpeed = 11f;
     private const float WingFlapAngle = 40f;
     private const float BodyScale = 1.6f;
     private const float MaxBank = 40f; // degrees of roll in a hard turn
     private const float MaxPitch = 30f;
     private const float PoseSmoothing = 8f;
+    private const float MeshFlapScale = 1.1f; // the bent model's wingbeat, relative to the orb bird's
+    private const float MeshFlapLift = 5f; // wings rest slightly raised
 
     private static readonly List<OrbSpot> Spots = new();
     private static readonly Dictionary<int, ExperienceOrb> OrbsByKey = new();
@@ -34,6 +36,7 @@ internal static class CollectorBird
     private static Transform? _body; // the model: Meshy mesh or orb-look parts
     private static readonly List<Transform> CarryGlows = new();
     private static int _stage;
+    private static int _modelStage;
     private static Vector3 _glowBase = Vector3.one;
     private static bool _meshModel;
     private static float _heading;
@@ -191,7 +194,7 @@ internal static class CollectorBird
         pose.localScale = Vector3.one * CollectorRules.StageScale(_stage);
         _pose = pose;
 
-        var model = BirdModels.Make(_stage, MissionBonuses.Identity?.currentGameplayPlayer);
+        var model = BirdModels.Make(_stage, MissionBonuses.Identity?.currentGameplayPlayer, out _modelStage);
         if (model != null)
         {
             _meshModel = true;
@@ -287,12 +290,12 @@ internal static class CollectorBird
         if (_leftWing != null) _leftWing.localRotation = Quaternion.Euler(0f, 0f, -angle);
         if (_rightWing != null) _rightWing.localRotation = Quaternion.Euler(0f, 0f, angle);
 
-        // A model without separate wings still breathes with the wingbeat and bobs a little.
+        // A Meshy model is one piece: its wings are bent at the shoulders, and the body bobs against the beat.
         if (_meshModel && _body != null)
         {
+            BirdModels.Flap(_modelStage, angle * MeshFlapScale + MeshFlapLift);
             var pulse = diving ? 0f : Mathf.Sin(_flapPhase);
-            _body.localPosition = new Vector3(0f, pulse * 0.08f, 0f);
-            _body.localScale = new Vector3(1f + pulse * 0.05f, 1f - pulse * 0.04f, 1f);
+            _body.localPosition = new Vector3(0f, -pulse * 0.05f, 0f);
         }
     }
 
