@@ -3,7 +3,7 @@
 ## 0.6.0 (in progress)
 
 - New seventh tier, next to the sixth. It opens at 16 Masteries (the game's and the sixth tier's together) and its levels raise new stats only.
-- Collector: levels make XP orbs your bird brings worth up to 25% more. Mastery: a glowing bird flies out to XP orbs beyond your reach and brings them back, up to 3 per trip. Charming a Hoarder (the orb thief) and its altar are still to come.
+- Collector: from its first level a glowing bird flies out to XP orbs beyond your reach and brings them back. Each level makes those orbs worth more (up to +25%); it carries 1 orb per trip, 2 from level 3, 3 from level 5. Mastery (Hoarder Charm: charm the orb thief, bank orbs at an altar) is still to come.
 - Taskmaster, Minionmancer and Overkill are shown as "coming soon" and can't be bought yet.
 - `[Debug] TestLevels` accepts the new names, e.g. `Collector=6`.
 

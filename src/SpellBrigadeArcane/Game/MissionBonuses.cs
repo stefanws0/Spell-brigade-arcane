@@ -37,8 +37,14 @@ internal static class MissionBonuses
     /// <summary>Reach's Mastery is owned (or set by TestLevels) and not cursed off this mission.</summary>
     public static bool LongShotActive { get; private set; }
 
-    /// <summary>The Collector's Mastery is owned (or set by TestLevels) and not cursed off this mission: the bird flies.</summary>
+    /// <summary>At least one Collector level is owned (or set by TestLevels) and not cursed off this mission: the bird flies.</summary>
     public static bool CollectorActive { get; private set; }
+
+    /// <summary>Orbs the bird carries per trip this mission.</summary>
+    public static int CollectorCapacity { get; private set; }
+
+    /// <summary>The Collector's Mastery (Hoarder Charm) is owned this mission.</summary>
+    public static bool HoarderCharmActive { get; private set; }
 
     /// <summary>The Collector's level bonus on orbs the bird brings, in percent (0 without levels).</summary>
     public static float CollectorOrbPercent { get; private set; }
@@ -102,7 +108,10 @@ internal static class MissionBonuses
         _prism = ArcaneState.Def(ArcaneId.Attunement).HasMastery(levelOf(ArcaneId.Attunement)) ? new PrismTracker() : null;
         PotionBeltActive = ArcaneState.Def(ArcaneId.Alchemy).HasMastery(levelOf(ArcaneId.Alchemy));
         LongShotActive = ArcaneState.Def(ArcaneId.Reach).HasMastery(levelOf(ArcaneId.Reach));
-        CollectorActive = ArcaneState.Def(ArcaneId.Collector).HasMastery(levelOf(ArcaneId.Collector));
+        var collectorLevel = levelOf(ArcaneId.Collector);
+        CollectorActive = collectorLevel > 0;
+        CollectorCapacity = CollectorRules.Capacity(collectorLevel);
+        HoarderCharmActive = ArcaneState.Def(ArcaneId.Collector).HasMastery(collectorLevel);
         CollectorOrbPercent = RunBonuses.ModStat(ArcaneState.Defs, levelOf, CollectorRules.OrbValueStat);
 
         var stats = identity.stats;
@@ -116,7 +125,7 @@ internal static class MissionBonuses
 
         ModLog.Info($"MissionBonuses: levels {Describe(levelOf)}; {modifiers.Count} character bonus(es) to send, " +
                     $"{_spellBonuses.Count} per-spell bonus(es), Prism {(_prism != null ? "on" : "off")}, Potion Belt {(PotionBeltActive ? "on" : "off")}, Long Shot {(LongShotActive ? "on" : "off")}, " +
-                    FormattableString.Invariant($"Collector {(CollectorActive ? "on" : "off")} (orb value +{CollectorOrbPercent:0.#}%)."));
+                    FormattableString.Invariant($"Collector {(CollectorActive ? "on" : "off")} (orb value +{CollectorOrbPercent:0.#}%, {CollectorCapacity} per trip, Hoarder Charm {(HoarderCharmActive ? "on" : "off")})."));
         if (modifiers.Count > 0)
         {
             _verifyAt = now + VerifyDelay;
@@ -252,6 +261,8 @@ internal static class MissionBonuses
         PotionBeltActive = false;
         LongShotActive = false;
         CollectorActive = false;
+        CollectorCapacity = 0;
+        HoarderCharmActive = false;
         CollectorOrbPercent = 0f;
         SpellsDone.Clear();
         VerifyStats.Clear();

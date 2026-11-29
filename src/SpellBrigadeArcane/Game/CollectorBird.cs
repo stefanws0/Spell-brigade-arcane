@@ -8,7 +8,7 @@ using UnityEngine;
 using Object = UnityEngine.Object;
 
 /// <summary>
-/// The Collector's bird (seventh tier Mastery): a small glowing bird, made from the game's own XP orb look, that flies
+/// The Collector's bird (seventh tier, from its first level): a small glowing bird, made from the game's own XP orb look, that flies
 /// to orbs out of the wizard's reach and brings them back (logic in <see cref="BirdBrain"/>). It lives on this PC only:
 /// it steers orbs the same way the game's magnet does on the owner's side, then hands them to the wizard's own
 /// ExperienceOrbAttractor, so the game collects them as usual. Other players see the orbs fly, not the bird.
@@ -64,7 +64,7 @@ internal static class CollectorBird
 
         CollectOrbs();
         if (_bird == null && !TryMakeBird()) return; // needs an orb on the map to copy its look
-        _brain ??= new BirdBrain(ToNumerics(owner + Vector3.up * BirdBrain.Height));
+        _brain ??= new BirdBrain(ToNumerics(owner + Vector3.up * BirdBrain.Height), MissionBonuses.CollectorCapacity);
         _bird!.SetActive(true);
 
         var brain = _brain;

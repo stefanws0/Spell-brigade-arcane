@@ -39,7 +39,7 @@ public sealed class BirdBrain
     public const float Height = 2.5f;
     public const float OrbitRadius = 2.5f;
     public const float OrbitSpeed = 1.6f; // radians per second
-    public const int Capacity = 3;
+    public const int MaxCapacity = 3;
 
     /// <summary>Farther than this from the owner (new stage, teleport), the bird jumps back to them.</summary>
     public const float LeashDistance = 45f;
@@ -47,10 +47,14 @@ public sealed class BirdBrain
     private readonly List<int> _carried = new();
     private float _orbitAngle;
 
-    public BirdBrain(Vector3 start)
+    public BirdBrain(Vector3 start, int capacity = MaxCapacity)
     {
         Position = start;
+        Capacity = System.Math.Clamp(capacity, 1, MaxCapacity);
     }
+
+    /// <summary>Orbs per trip (grows with the Collector's level).</summary>
+    public int Capacity { get; }
 
     public BirdState State { get; private set; } = BirdState.Idle;
 

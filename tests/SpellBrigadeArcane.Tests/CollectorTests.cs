@@ -23,6 +23,36 @@ public class CollectorRulesTests
     }
 }
 
+public class CollectorCapacityTests
+{
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    [InlineData(3, 2)]
+    [InlineData(4, 2)]
+    [InlineData(5, 3)]
+    [InlineData(6, 3)]
+    public void Capacity_GrowsAtLevels3And5(int level, int expected) => Assert.Equal(expected, CollectorRules.Capacity(level));
+
+    [Fact]
+    public void Bird_CarriesOnlyItsCapacity()
+    {
+        var bird = new BirdBrain(new Vector3(0f, BirdBrain.Height, 0f), capacity: 1);
+        var list = Enumerable.Range(1, 4).Select(i => new OrbSpot(i, new Vector3(8f + i * 0.5f, 0f, 0f))).ToList();
+        var max = 0;
+        for (var i = 0; i < 400; i++)
+        {
+            var step = bird.Tick(0.05f, Vector3.Zero, list);
+            if (step.Picked is int p) list.RemoveAll(o => o.Key == p);
+            max = Math.Max(max, bird.Carried.Count);
+            if (step.Delivered) break;
+        }
+
+        Assert.Equal(1, max);
+    }
+}
+
 public class BirdBrainTests
 {
     private static readonly Vector3 Owner = Vector3.Zero;
@@ -93,7 +123,7 @@ public class BirdBrainTests
             if (step.Delivered) break;
         }
 
-        Assert.Equal(BirdBrain.Capacity, maxCarried);
+        Assert.Equal(BirdBrain.MaxCapacity, maxCarried);
     }
 
     [Fact]
