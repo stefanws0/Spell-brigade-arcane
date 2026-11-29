@@ -155,16 +155,16 @@ public static class Catalog
             "Taskmaster",
             "Every side objective gets its own helper. <i>Coming soon.</i>",
             maxLevel, new StatGain("TaskmasterProgress", 25f, "Objective Progress", isGameStat: false)),
-        new EnchantmentDef(ArcaneId.Minionmancer, SeventhTier, true, "Minionmancer",
+        new EnchantmentDef(ArcaneId.Minionmancer, SeventhTier, false, "Minionmancer",
             "Your <b>summons and turrets</b> deal more Damage.",
             "Bloodthirst",
-            "Each kill makes that summon or turret <b>10% bigger and stronger</b>, up to 5 times, until it expires. <i>Coming soon.</i>",
-            maxLevel, new StatGain("MinionDamage", 30f, "Summon & Turret Damage", isGameStat: false)),
-        new EnchantmentDef(ArcaneId.Overkill, SeventhTier, true, "Overkill",
-            "You deal more Damage to <b>elite</b> enemies.",
+            FormattableString.Invariant($"Each kill makes that summon or turret <b>{TierSeven.PerStack * 100f:0}% bigger and stronger</b>, up to {TierSeven.MaxStacks} times, until it expires."),
+            maxLevel, new StatGain(TierSeven.MinionDamageStat, 30f, "Summon & Turret Damage", isGameStat: false)),
+        new EnchantmentDef(ArcaneId.Overkill, SeventhTier, false, "Overkill",
+            "You deal more Damage to <b>elites</b> and <b>bosses</b>.",
             "Overkill",
-            "Damage beyond what kills an enemy <b>jumps to the nearest enemy</b>. <i>Coming soon.</i>",
-            maxLevel, new StatGain("EliteDamage", 25f, "Damage to Elites", isGameStat: false)),
+            FormattableString.Invariant($"Damage beyond what kills an enemy <b>jumps to the nearest enemy</b> within {TierSeven.OverkillReach:0} units."),
+            maxLevel, new StatGain(TierSeven.EliteDamageStat, 25f, "Damage to Elites & Bosses", isGameStat: false)),
     };
 
     public static EnchantmentDef Get(IReadOnlyList<EnchantmentDef> all, ArcaneId id) => all.First(d => d.Id == id);

@@ -74,6 +74,15 @@ public class ArcaneRunner : MonoBehaviour
 
         try
         {
+            TierSevenHook.Update(now);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("tier-seven-update", ex, now);
+        }
+
+        try
+        {
             BeltHud.Update(now);
         }
         catch (Exception ex)
