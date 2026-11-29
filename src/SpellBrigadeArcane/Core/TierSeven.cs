@@ -5,7 +5,7 @@ using System.Collections.Generic;
 
 /// <summary>
 /// Numbers and rules of the seventh tier's damage enchantments (spec 29 Nov): Minionmancer (summon and turret Damage,
-/// Mastery Bloodthirst) and Overkill (Damage to elites, Mastery Overkill). Pure logic; the patch is Game/TierSevenHook.
+/// Mastery Bloodthirst) and Overkill (Damage to elites, Mastery Trophy Hunter). Pure logic; the patch is Game/TierSevenHook.
 /// </summary>
 public static class TierSeven
 {
@@ -21,40 +21,32 @@ public static class TierSeven
     /// <summary>Bloodthirst: size and Damage per stack, as a fraction (0.10 = +10%).</summary>
     public const float PerStack = 0.10f;
 
-    /// <summary>Overkill: how far the leftover damage of a kill can jump, in world units (the Dash mod's dash is 3).</summary>
-    public const float OverkillReach = 4f;
+    /// <summary>Trophy Hunter: Damage per trophy (an elite or boss you killed this mission), in percent points.</summary>
+    public const float PercentPerTrophy = 3f;
 
-    /// <summary>Overkill: leftovers smaller than this are not worth a jump (and keep popups clean).</summary>
-    public const float MinOverkill = 1f;
+    /// <summary>Trophy Hunter: the most trophies that count (20 × 3% = +60%).</summary>
+    public const int MaxTrophies = 20;
+
+    /// <summary>Trophy Hunter's Damage bonus in percent points for a trophy count (clamped to 0..<see cref="MaxTrophies"/>).</summary>
+    public static float TrophyPercent(int trophies) => PercentPerTrophy * Math.Clamp(trophies, 0, MaxTrophies);
 
     /// <summary>Bloodthirst's Damage and size multiplier for a stack count (clamped to 0..<see cref="MaxStacks"/>).</summary>
     public static float StackMultiplier(int stacks) => 1f + PerStack * Math.Clamp(stacks, 0, MaxStacks);
 
     /// <summary>
-    /// A hit's damage after the seventh tier: × (1 + minion%) for summon/turret hits, × (1 + elite%) on elites, and ×
-    /// Bloodthirst's stack multiplier. Percents are percent points (25 = +25%). Bad input leaves the amount alone: the
-    /// patch must never make a hit worse or break one.
+    /// A hit's damage after the seventh tier: × (1 + minion%) for summon/turret hits, × (1 + elite%) on elites, ×
+    /// Bloodthirst's stack multiplier, and × (1 + trophy%) on every hit. Percents are percent points (25 = +25%). Bad
+    /// input leaves the amount alone: the patch must never make a hit worse or break one.
     /// </summary>
-    public static float ScaleHit(float amount, bool fromMinion, float minionPercent, bool onElite, float elitePercent, int stacks)
+    public static float ScaleHit(float amount, bool fromMinion, float minionPercent, bool onElite, float elitePercent, int stacks, int trophies = 0)
     {
         if (!(amount > 0f) || !float.IsFinite(amount)) return amount;
-        var factor = 1f;
+        var factor = 1f + TrophyPercent(trophies) / 100f;
         if (fromMinion && minionPercent > 0f && float.IsFinite(minionPercent)) factor *= 1f + minionPercent / 100f;
         if (onElite && elitePercent > 0f && float.IsFinite(elitePercent)) factor *= 1f + elitePercent / 100f;
         if (fromMinion) factor *= StackMultiplier(stacks);
         var scaled = amount * factor;
         return float.IsFinite(scaled) && scaled >= amount ? scaled : amount;
-    }
-
-    /// <summary>
-    /// Overkill's leftover: what a killing hit had beyond the enemy's Health before it. 0 when the hit didn't kill, the
-    /// leftover is under <see cref="MinOverkill"/>, or the numbers are bad.
-    /// </summary>
-    public static float Leftover(float amount, float healthBefore)
-    {
-        if (!float.IsFinite(amount) || !float.IsFinite(healthBefore) || !(healthBefore > 0f)) return 0f;
-        var left = amount - healthBefore;
-        return left >= MinOverkill ? left : 0f;
     }
 
     /// <summary>The game's elites are their own enemy types (EliteTeethyWorm, EliteExplodingTick, EliteBuffer).</summary>
@@ -63,7 +55,7 @@ public static class TierSeven
     /// <summary>
     /// The candidate nearest to (<paramref name="x"/>, <paramref name="z"/>) on the ground plane within
     /// <paramref name="reach"/>, skipping <paramref name="exclude"/>; null when none is close enough.
-    /// Used for Overkill's jump target and for crediting a kill to the summon that made it.
+    /// Used for crediting a kill to the summon that made it.
     /// </summary>
     public static int? Nearest(float x, float z, IEnumerable<(int Id, float X, float Z)> candidates, float reach, int? exclude = null)
     {

@@ -61,8 +61,8 @@ internal static class MissionBonuses
     /// <summary>Overkill's level bonus on the local player's hits on elites and bosses, in percent (0 without levels).</summary>
     public static float EliteDamagePercent { get; private set; }
 
-    /// <summary>Overkill's Mastery (leftover kill damage jumps on) is owned this mission.</summary>
-    public static bool OverkillActive { get; private set; }
+    /// <summary>Overkill's Mastery (Trophy Hunter: elite and boss kills raise your Damage) is owned this mission.</summary>
+    public static bool TrophyHunterActive { get; private set; }
 
     public static void Tick(float now)
     {
@@ -132,7 +132,7 @@ internal static class MissionBonuses
         MinionDamagePercent = RunBonuses.ModStat(ArcaneState.Defs, levelOf, TierSeven.MinionDamageStat);
         BloodthirstActive = ArcaneState.Def(ArcaneId.Minionmancer).HasMastery(levelOf(ArcaneId.Minionmancer));
         EliteDamagePercent = RunBonuses.ModStat(ArcaneState.Defs, levelOf, TierSeven.EliteDamageStat);
-        OverkillActive = ArcaneState.Def(ArcaneId.Overkill).HasMastery(levelOf(ArcaneId.Overkill));
+        TrophyHunterActive = ArcaneState.Def(ArcaneId.Overkill).HasMastery(levelOf(ArcaneId.Overkill));
 
         var stats = identity.stats;
         var modifiers = new List<(StatType, float)>();
@@ -146,7 +146,7 @@ internal static class MissionBonuses
         ModLog.Info($"MissionBonuses: levels {Describe(levelOf)}; {modifiers.Count} character bonus(es) to send, " +
                     $"{_spellBonuses.Count} per-spell bonus(es), Prism {(_prism != null ? "on" : "off")}, Potion Belt {(PotionBeltActive ? "on" : "off")}, Long Shot {(LongShotActive ? "on" : "off")}, " +
                     FormattableString.Invariant($"Collector {(CollectorActive ? "on" : "off")} (orb value +{CollectorOrbPercent:0.#}%, {CollectorCapacity} per trip, Hoarder Charm {(HoarderCharmActive ? "on" : "off")}), ") +
-                    FormattableString.Invariant($"minion Damage +{MinionDamagePercent:0.#}% (Bloodthirst {(BloodthirstActive ? "on" : "off")}), elite Damage +{EliteDamagePercent:0.#}% (Overkill {(OverkillActive ? "on" : "off")})."));
+                    FormattableString.Invariant($"minion Damage +{MinionDamagePercent:0.#}% (Bloodthirst {(BloodthirstActive ? "on" : "off")}), elite Damage +{EliteDamagePercent:0.#}% (Trophy Hunter {(TrophyHunterActive ? "on" : "off")})."));
         if (modifiers.Count > 0)
         {
             _verifyAt = now + VerifyDelay;
@@ -289,7 +289,7 @@ internal static class MissionBonuses
         MinionDamagePercent = 0f;
         BloodthirstActive = false;
         EliteDamagePercent = 0f;
-        OverkillActive = false;
+        TrophyHunterActive = false;
         SpellsDone.Clear();
         VerifyStats.Clear();
     }

@@ -162,8 +162,8 @@ public static class Catalog
             maxLevel, new StatGain(TierSeven.MinionDamageStat, 30f, "Summon & Turret Damage", isGameStat: false)),
         new EnchantmentDef(ArcaneId.Overkill, SeventhTier, false, "Overkill",
             "You deal more Damage to <b>elites</b> and <b>bosses</b>.",
-            "Overkill",
-            FormattableString.Invariant($"Damage beyond what kills an enemy <b>jumps to the nearest enemy</b> within {TierSeven.OverkillReach:0} units."),
+            "Trophy Hunter",
+            FormattableString.Invariant($"Every <b>elite or boss</b> you kill is a trophy: <b>+{TierSeven.PercentPerTrophy:0}% Damage</b> for the rest of the mission, up to {TierSeven.MaxTrophies} trophies."),
             maxLevel, new StatGain(TierSeven.EliteDamageStat, 25f, "Damage to Elites & Bosses", isGameStat: false)),
     };
 

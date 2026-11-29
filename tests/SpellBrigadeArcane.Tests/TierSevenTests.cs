@@ -51,13 +51,21 @@ public class TierSevenTests
         Assert.Equal(100f, TierSeven.ScaleHit(100f, true, -50f, true, float.NaN, 0), 3);
 
     [Theory]
-    [InlineData(150f, 100f, 50f)]
-    [InlineData(100.5f, 100f, 0f)] // under the minimum
-    [InlineData(80f, 100f, 0f)] // didn't kill
-    [InlineData(50f, 0f, 0f)] // already dead
-    [InlineData(float.NaN, 10f, 0f)]
-    public void Leftover(float amount, float health, float expected) =>
-        Assert.Equal(expected, TierSeven.Leftover(amount, health), 3);
+    [InlineData(0, 0f)]
+    [InlineData(1, 3f)]
+    [InlineData(20, 60f)]
+    [InlineData(35, 60f)]
+    [InlineData(-2, 0f)]
+    public void TrophyPercent_IsThreePerTrophyUpToTwenty(int trophies, float expected) =>
+        Assert.Equal(expected, TierSeven.TrophyPercent(trophies), 3);
+
+    [Fact]
+    public void ScaleHit_TrophiesBoostEveryHit()
+    {
+        Assert.Equal(115f, TierSeven.ScaleHit(100f, false, 0f, false, 0f, 0, trophies: 5), 3);
+        // 100 × 1.15 (trophies) × 1.25 (elite)
+        Assert.Equal(143.75f, TierSeven.ScaleHit(100f, false, 0f, true, 25f, 0, trophies: 5), 2);
+    }
 
     [Theory]
     [InlineData("EliteTeethyWorm", true)]

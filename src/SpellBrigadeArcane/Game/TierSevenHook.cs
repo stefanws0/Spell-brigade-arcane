@@ -18,8 +18,8 @@ using Object = UnityEngine.Object;
 /// 5, until it expires. Hits carry no minion, so a Summon kill goes to the owner's summon nearest the enemy and a Turret
 /// kill to the owner's current turret.</item>
 /// <item>Overkill levels: the local player's hits on elites and bosses deal more Damage.</item>
-/// <item>Overkill (Mastery): what a killing hit had beyond the enemy's Health hits the nearest enemy within 4 units,
-/// once (no chains). Host or solo only: enemy health is the host's.</item>
+/// <item>Trophy Hunter (Overkill's Mastery): every elite or boss the local player kills (their summons and turrets
+/// included) is a trophy, +3% Damage on all their hits for the rest of the mission, up to 20.</item>
 /// </list>
 /// The prefix runs before the other mods' prefixes (high priority), so Hoarder Charm judges the final damage; kills are
 /// read in a postfix, so a hit Hoarder Charm turned into a charm is never counted as a kill.
@@ -42,8 +42,8 @@ internal static class TierSevenHook
     private static bool _installed;
     private static bool _active;
     private static bool _bloodthirst;
-    private static bool _overkill;
-    private static bool _isServer;
+    private static bool _trophyHunter;
+    private static int _trophies;
     private static float _minionPercent;
     private static float _elitePercent;
     private static ulong _localClientId;
@@ -51,18 +51,15 @@ internal static class TierSevenHook
     private static int _missionId;
     private static float _nextRefresh;
     private static int _errors;
-    private static bool _spilling;
 
-    // Set by the prefix for the postfix of the same call (TakeDamage doesn't nest, except our own Overkill jump, which is skipped).
+    // Set by the prefix for the postfix of the same call (TakeDamage doesn't nest).
     private static EnemyHealthContainer? _pendingTarget;
-    private static float _pendingHealth;
-    private static float _pendingAmount;
     private static int _pendingMinion;
-    private static DamageInfo? _pendingInfo;
+    private static bool _pendingElite;
 
     private static int _scaledHits;
     private static int _kills;
-    private static int _jumps;
+
 
     public static void Update(float now)
     {
@@ -70,9 +67,9 @@ internal static class TierSevenHook
         _minionPercent = MissionBonuses.MinionDamagePercent;
         _elitePercent = MissionBonuses.EliteDamagePercent;
         _bloodthirst = MissionBonuses.BloodthirstActive;
-        _overkill = MissionBonuses.OverkillActive;
+        _trophyHunter = MissionBonuses.TrophyHunterActive;
         var wanted = identity != null && _errors < MaxErrors &&
-                     (_minionPercent > 0f || _elitePercent > 0f || _bloodthirst || _overkill);
+                     (_minionPercent > 0f || _elitePercent > 0f || _bloodthirst || _trophyHunter);
         if (!wanted)
         {
             if (_active) EndMission();
@@ -91,10 +88,6 @@ internal static class TierSevenHook
         }
 
         _localClientId = identity.OwnerClientId;
-        var network = Unity.Netcode.NetworkManager.Singleton;
-        _isServer = network != null && network.IsServer;
-        if (_overkill && !_isServer)
-            ModLog.InfoOnce("overkill-client", "TierSeven: Overkill's jump needs you to be the host (enemy health is the host's); as a client it is off.");
 
         if (_bloodthirst && now >= _nextRefresh)
         {
@@ -145,7 +138,7 @@ internal static class TierSevenHook
     private static void Prefix(EnemyHealthContainer __instance, ref float amount, DamageInfo damageInfo)
     {
         _pendingTarget = null;
-        if (!_active || _spilling || __instance == null || damageInfo == null) return;
+        if (!_active || __instance == null || damageInfo == null) return;
         try
         {
             var fromPlayer = damageInfo.TryCast<PlayerDamageInfo>();
@@ -157,26 +150,23 @@ internal static class TierSevenHook
             var fromTurret = spellHit != null && spell == SpellType.Turret;
             var fromMinion = fromSummon || fromTurret;
             var minion = fromMinion && _bloodthirst ? CreditMinion(fromSummon, __instance.transform.position) : 0;
-            var onElite = _elitePercent > 0f && IsElite(__instance);
+            var onElite = (_elitePercent > 0f || _trophyHunter) && IsElite(__instance);
+            var trophies = _trophyHunter ? _trophies : 0;
 
             var before = amount;
-            amount = TierSeven.ScaleHit(amount, fromMinion, _minionPercent, onElite, _elitePercent, Stacks.Get(minion));
+            amount = TierSeven.ScaleHit(amount, fromMinion, _minionPercent, onElite, _elitePercent, Stacks.Get(minion), trophies);
             if (!amount.Equals(before))
             {
                 if (_scaledHits < LoggedEvents)
-                    ModLog.Info(FormattableString.Invariant($"TierSeven: {spell} hit{(onElite ? " on an elite" : "")}: {before:0.#} -> {amount:0.#} ({Stacks.Get(minion)} stack(s))."));
+                    ModLog.Info(FormattableString.Invariant($"TierSeven: {spell} hit{(onElite ? " on an elite" : "")}: {before:0.#} -> {amount:0.#} ({Stacks.Get(minion)} stack(s), {trophies} trophy(ies))."));
                 _scaledHits++;
             }
 
-            var wantsKill = (_bloodthirst && minion != 0) || (_overkill && _isServer);
-            if (!wantsKill) return;
-            var health = __instance.CurrentHealth;
-            if (!(health > 0f)) return;
+            var wantsKill = (_bloodthirst && minion != 0) || (_trophyHunter && onElite);
+            if (!wantsKill || !(__instance.CurrentHealth > 0f)) return;
             _pendingTarget = __instance;
-            _pendingHealth = health;
-            _pendingAmount = amount;
             _pendingMinion = minion;
-            _pendingInfo = damageInfo;
+            _pendingElite = onElite;
         }
         catch (Exception ex)
         {
@@ -184,7 +174,7 @@ internal static class TierSevenHook
         }
     }
 
-    /// <summary>After every enemy TakeDamage on this PC: on a kill, Bloodthirst's stack and Overkill's jump. Never throws.</summary>
+    /// <summary>After every enemy TakeDamage on this PC: on a kill, Bloodthirst's stack and Trophy Hunter's trophy. Never throws.</summary>
     private static void Postfix(EnemyHealthContainer __instance)
     {
         var target = _pendingTarget;
@@ -195,55 +185,16 @@ internal static class TierSevenHook
             if (!__instance.IsHealthZero()) return; // not a kill (or Hoarder Charm turned it into a charm)
             _kills++;
             if (_pendingMinion != 0) Grow(_pendingMinion);
-            if (_overkill && _isServer && __instance.GetComponent<Hoarder>() == null)
-                Jump(__instance, TierSeven.Leftover(_pendingAmount, _pendingHealth), _pendingInfo);
+            if (_trophyHunter && _pendingElite && _trophies < TierSeven.MaxTrophies)
+            {
+                _trophies++;
+                ModLog.Info(FormattableString.Invariant($"TierSeven: Trophy Hunter: trophy {_trophies}, +{TierSeven.TrophyPercent(_trophies):0}% Damage this mission."));
+            }
         }
         catch (Exception ex)
         {
             Fail(ex);
         }
-        finally
-        {
-            _pendingInfo = null;
-        }
-    }
-
-    /// <summary>Overkill: the leftover hits the nearest other enemy within reach, once.</summary>
-    private static void Jump(EnemyHealthContainer killed, float leftover, DamageInfo? info)
-    {
-        if (!(leftover > 0f) || info == null) return;
-        var from = killed.transform.position;
-        var spots = new List<(int Id, float X, float Z)>();
-        var targets = new Dictionary<int, EnemyHealthContainer>();
-        var hits = Physics.OverlapSphere(from, TierSeven.OverkillReach, ~0, QueryTriggerInteraction.Collide);
-        foreach (var hit in hits)
-        {
-            if (hit == null) continue;
-            var health = hit.GetComponentInParent<EnemyHealthContainer>();
-            if (health == null || health.Pointer == killed.Pointer || !(health.CurrentHealth > 0f)) continue;
-            var id = health.GetInstanceID();
-            if (targets.ContainsKey(id)) continue;
-            targets[id] = health;
-            var p = health.transform.position;
-            spots.Add((id, p.x, p.z));
-        }
-
-        var pick = TierSeven.Nearest(from.x, from.z, spots, TierSeven.OverkillReach);
-        if (pick == null) return;
-        var next = targets[pick.Value];
-        _spilling = true;
-        try
-        {
-            next.TakeDamage(leftover, info, false);
-        }
-        finally
-        {
-            _spilling = false;
-        }
-
-        if (_jumps < LoggedEvents)
-            ModLog.Info(FormattableString.Invariant($"TierSeven: Overkill jumped {leftover:0.#} damage {Vector3.Distance(from, next.transform.position):0.#} units."));
-        _jumps++;
     }
 
     /// <summary>Bloodthirst: one more stack on the minion, and it grows to match.</summary>
@@ -328,15 +279,14 @@ internal static class TierSevenHook
 
     private static void EndMission()
     {
-        if (_scaledHits > 0 || _kills > 0 || _jumps > 0)
-            ModLog.Info($"TierSeven: this mission {_scaledHits} hit(s) scaled, {_kills} kill(s) seen, {_jumps} Overkill jump(s).");
+        if (_scaledHits > 0 || _kills > 0 || _trophies > 0)
+            ModLog.Info($"TierSeven: this mission {_scaledHits} hit(s) scaled, {_kills} kill(s) seen, {_trophies} trophy(ies).");
         _scaledHits = 0;
         _kills = 0;
-        _jumps = 0;
+        _trophies = 0;
         _missionId = 0;
         _turretId = 0;
         _pendingTarget = null;
-        _pendingInfo = null;
         Stacks.Clear();
         BaseScales.Clear();
         Minions.Clear();
