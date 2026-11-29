@@ -65,6 +65,15 @@ public class ArcaneRunner : MonoBehaviour
 
         try
         {
+            HoarderCharm.Update(now);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("hoarder-charm-update", ex, now);
+        }
+
+        try
+        {
             BeltHud.Update(now);
         }
         catch (Exception ex)
