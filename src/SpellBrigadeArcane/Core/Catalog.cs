@@ -148,7 +148,7 @@ public static class Catalog
         new EnchantmentDef(ArcaneId.Collector, SeventhTier, false, "Collector",
             "A <b>bird</b> flies out to grab XP orbs beyond your reach and brings them to you. Each level makes the orbs it brings worth more, and it carries more per trip at levels 3 and 5.",
             "Hoarder Charm",
-            FormattableString.Invariant($"Hit a <b>Hoarder</b> below <b>{CollectorRules.CharmHealthFraction * 100f:0}% Health</b> to charm it: it banks orbs at an altar where you charmed it. Cash them in for <b>{CollectorRules.AltarBonus * 100f:0}% more XP</b> before the stage ends."),
+            FormattableString.Invariant($"Hit a <b>Hoarder</b> below <b>{CollectorRules.CharmHealthFraction * 100f:0}% Health</b> to charm it: it fills its sack with orbs and brings them to an altar where you charmed it. <b>Smash the altar</b> with your spells to spill them with <b>{CollectorRules.AltarBonus * 100f:0}% more XP</b>."),
             maxLevel, new StatGain(CollectorRules.OrbValueStat, 25f, "Collector Orb Value", isGameStat: false)),
         new EnchantmentDef(ArcaneId.Taskmaster, SeventhTier, true, "Taskmaster",
             "Side objectives <b>progress faster</b>: circles fill, bars charge and herded llamas walk faster.",
