@@ -102,6 +102,7 @@ internal static class HoarderCharm
             if (_bank > 0f && _altarLook != null && !_altarDown)
             {
                 // The charmed Hoarder died (its sack dropped where it fell), but the altar still holds what it brought.
+                CharmHearts.Hide();
                 _monkeyLabel?.Destroy();
                 _monkeyLabel = null;
                 var player = identity.currentGameplayPlayer;
@@ -111,6 +112,7 @@ internal static class HoarderCharm
             }
             else if (_altarLook != null || _monkeyLabel != null || _altarDown)
             {
+                CharmHearts.Hide();
                 RemoveAltar();
                 _target?.Remove();
                 _target = null;
@@ -133,6 +135,7 @@ internal static class HoarderCharm
             Corrupt(_charmedHealth, null);
         }
 
+        CharmHearts.Show(_charmed.transform, Time.time, 2.6f * Mathf.Max(1f, _charmed.transform.localScale.y));
         _altarLook?.Animate(Time.time, CollectorRules.AltarOrbs(CollectorRules.OrbValue(_bank, CollectorRules.AltarBonus * 100f), CollectorBird.OrbXpOf(1), CollectorBird.OrbXpOf(2), CollectorBird.OrbXpOf(3)));
 
         if (!_charmed.IsServer)
@@ -582,6 +585,7 @@ internal static class HoarderCharm
         _altarLabel?.Destroy();
         _monkeyLabel = null;
         _altarLabel = null;
+        CharmHearts.Hide();
         _charmed = null;
         _charmedHealth = null;
         _hostWarned = false;
