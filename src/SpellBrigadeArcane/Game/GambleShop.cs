@@ -135,7 +135,7 @@ internal static class GambleShop
         if (_lever == null)
         {
             BuildLever(panel!);
-            _shopShotAt = now + 1.5f; // [Debug] GambleCaptures: one look at the shop with the lever in place
+            _shopShotAt = now + 3.5f; // [Debug] GambleCaptures: one look at the shop with the lever in place
         }
         PlaceLever(panel!);
         AnimatePops(now);
@@ -424,10 +424,12 @@ internal static class GambleShop
         var pivot = cardRect != null ? cardRect.pivot : new Vector2(0.5f, 0.5f);
         // What the card shows (frame, the badge on top, ...) in its own space: a spell card's own rect can be empty, so
         // the window is the bounds of everything visible on it.
-        var bounds = UiBounds.Of(reel.Card.transform, reel.Card.transform);
+        var bounds = CardBox(reel.Card, ReferenceCardSize(manager.storePanel));
         var window = new Vector2(bounds.Width, bounds.Height);
         if (window.y < 50f) window = size.y > 50f ? size : new Vector2(300f, 440f);
         var centre = new Vector2(bounds.CentreX, bounds.CentreY);
+        ModLog.InfoOnce("gamble-window-" + (reel.Card.TryCast<SpellImprovementCard>() != null ? "spell" : "other"), FormattableString.Invariant(
+            $"GambleShop: reel window {window.x:0} x {window.y:0} at ({centre.x:0}, {centre.y:0}); card rect {size.x:0} x {size.y:0}."));
 
         var overlay = new GameObject("ARC_GambleReel");
         overlay.transform.SetParent(reel.Card.transform, false);
@@ -435,7 +437,9 @@ internal static class GambleShop
         rect.anchorMin = pivot; // anchored at the card's pivot: anchoredPosition is then the card's own local space
         rect.anchorMax = pivot;
         rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.sizeDelta = window + new Vector2(2f * ReelPad, 2f * ReelPad);
+        // The soft edges sit in extra room above and below the card, so a card at rest in the window is never faded.
+        var soft = Math.Max(12f, window.y * 0.08f);
+        rect.sizeDelta = window + new Vector2(2f * ReelPad, 2f * soft);
         rect.anchoredPosition = centre;
         var back = overlay.AddComponent<Image>();
         back.color = new Color(0f, 0f, 0f, 0f); // invisible: only catches clicks so the spinning card can't be picked
@@ -443,14 +447,14 @@ internal static class GambleShop
         var mask = overlay.AddComponent<RectMask2D>();
         try
         {
-            mask.softness = new Vector2Int(0, (int)(window.y * 0.12f)); // the cards fade in and out at the window's edges
+            mask.softness = new Vector2Int(0, (int)soft); // the cards fade in and out at the window's edges
         }
         catch (Exception ex)
         {
             ModLog.WarnOnce("gamble-softness", $"GambleShop: no soft reel edges ({ex.Message}).");
         }
         reel.Overlay = overlay;
-        reel.CellHeight = window.y + 2f * ReelPad;
+        reel.CellHeight = window.y + 2f * soft;
         // A face is a copy of the card, so its own origin must sit where the card's is: the window's centre is at
         // `centre` in the card's space, so the card's origin is at -centre in the window's.
         reel.FaceHome = -centre;
@@ -479,6 +483,87 @@ internal static class GambleShop
     }
 
     private const float ReelPad = 6f;
+
+    /// <summary>The size of a card in the shop whose own rect has one (character cards do; spell cards' are empty).</summary>
+    private static Vector2 ReferenceCardSize(StorePanel? panel)
+    {
+        var cards = panel?.activeImprovementCards;
+        for (var i = 0; cards != null && i < cards.Count; i++)
+        {
+            var rect = cards[i]?.transform.TryCast<RectTransform>();
+            if (rect == null) continue;
+            var r = rect.rect;
+            if (r.height > 50f && r.width > 50f) return new Vector2(r.width, r.height);
+        }
+
+        return Vector2.zero;
+    }
+
+    /// <summary>
+    /// The card as you see it, in its own space: what is drawn on it, kept within the card's frame (a card-sized box
+    /// with room for the badge on top and the level dots below), so a big glow or hidden panel can't widen it.
+    /// </summary>
+    private static UiBox CardBox(StoreCard card, Vector2 reference)
+    {
+        var drawn = UiBounds.Of(card.transform, card.transform);
+        var rect = card.transform.TryCast<RectTransform>();
+        var own = Vector2.zero;
+        var pivot = new Vector2(0.5f, 0.5f);
+        if (rect != null)
+        {
+            var r = rect.rect;
+            own = new Vector2(r.width, r.height);
+            pivot = rect.pivot;
+        }
+
+        var frame = own.y > 50f ? own : reference;
+        if (frame.y <= 50f) return drawn; // nothing to hold it to
+        // the card's own rect centre in its space (its origin when the rect is empty)
+        var cx = (0.5f - pivot.x) * own.x;
+        var cy = (0.5f - pivot.y) * own.y;
+        var minX = cx - frame.x * 0.56f;
+        var maxX = cx + frame.x * 0.56f;
+        var minY = cy - frame.y * 0.62f;
+        var maxY = cy + frame.y * 0.68f;
+        if (drawn.Height < 50f) return new UiBox(cx - frame.x / 2f, cy - frame.y / 2f, cx + frame.x / 2f, cy + frame.y / 2f);
+        return new UiBox(Math.Max(drawn.MinX, minX), Math.Max(drawn.MinY, minY), Math.Min(drawn.MaxX, maxX), Math.Min(drawn.MaxY, maxY));
+    }
+
+    /// <summary>A RectTransform's own rect (width/height and pivot only) in another object's space.</summary>
+    private static UiBox RectIn(Transform space, RectTransform rect)
+    {
+        var r = rect.rect;
+        var p = rect.pivot;
+        float x0 = -p.x * r.width, y0 = -p.y * r.height;
+        float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+        for (var i = 0; i < 4; i++)
+        {
+            var q = space.InverseTransformPoint(rect.transform.TransformPoint(new Vector3(i % 2 == 0 ? x0 : x0 + r.width, i < 2 ? y0 : y0 + r.height, 0f)));
+            minX = Math.Min(minX, q.x);
+            minY = Math.Min(minY, q.y);
+            maxX = Math.Max(maxX, q.x);
+            maxY = Math.Max(maxY, q.y);
+        }
+
+        return new UiBox(minX, minY, maxX, maxY);
+    }
+
+    /// <summary><see cref="CardBox"/> moved into another object's space.</summary>
+    private static UiBox CardBoxIn(Transform space, StoreCard card, Vector2 reference)
+    {
+        var b = CardBox(card, reference);
+        float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+        for (var i = 0; i < 4; i++)
+        {
+            var p = space.InverseTransformPoint(card.transform.TransformPoint(new Vector3(i % 2 == 0 ? b.MinX : b.MaxX, i < 2 ? b.MinY : b.MaxY, 0f)));
+            minX = Math.Min(minX, p.x);
+            minY = Math.Min(minY, p.y);
+            maxX = Math.Max(maxX, p.x);
+            maxY = Math.Max(maxY, p.y);
+        }
+
+        return new UiBox(minX, minY, maxX, maxY);
+    }
 
     /// <summary>Makes the real card invisible (each of its own children faded out), keeping the reel on it visible.</summary>
     private static void HideCard(Reel reel)
@@ -627,6 +712,15 @@ internal static class GambleShop
             if (!shown.Contains(pair.Key) && pair.Value != null && pair.Value.gameObject.activeSelf) pair.Value.gameObject.SetActive(false);
     }
 
+    /// <summary>Where to take the font from: a card's (its title font), else the panel's.</summary>
+    private static Component FontSource(StorePanel panel)
+    {
+        var cards = panel.activeImprovementCards;
+        for (var i = 0; cards != null && i < cards.Count; i++)
+            if (cards[i] != null && cards[i].GetComponentInChildren<TMP_Text>(true) != null) return cards[i];
+        return panel;
+    }
+
     private static TMP_Text Text(Component fontSource, Transform parent, string text, float size, Color color)
     {
         var go = new GameObject("ARC_Text");
@@ -689,7 +783,7 @@ internal static class GambleShop
         Handlers.Add(handler);
         button.onClick.AddListener(handler);
 
-        var label = Text(panel, root.transform, "PULL", 28f, new Color(0.95f, 0.95f, 0.97f));
+        var label = Text(FontSource(panel), root.transform, "PULL", 28f, new Color(0.95f, 0.95f, 0.97f));
         label.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
         label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
         label.rectTransform.sizeDelta = new Vector2(Frames.Count > 0 ? 112f : 124f, Frames.Count > 0 ? 46f : 64f);
@@ -821,7 +915,7 @@ internal static class GambleShop
             if (reel.Window == null) return;
             var panelRect = panel.transform.TryCast<RectTransform>();
             if (panelRect == null) return;
-            var b = UiBounds.Of(panel.transform, reel.Window.transform);
+            var b = RectIn(panel.transform, reel.Window);
             var root = new GameObject("ARC_GamblePop");
             root.transform.SetParent(panel.transform, false);
             var rect = root.AddComponent<RectTransform>();
@@ -831,7 +925,7 @@ internal static class GambleShop
             rect.anchoredPosition = new Vector2(b.CentreX, b.CentreY);
             Image? flash = null;
             var colour = RarityColors[Math.Clamp(reel.Outcome.Rarity, 0, 3)];
-            var label = Text(panel, root.transform, Gamble.LandingText(reel.Outcome), Math.Max(80f, b.Height * 0.16f), colour);
+            var label = Text(FontSource(panel), root.transform, Gamble.LandingText(reel.Outcome), Math.Max(80f, b.Height * 0.16f), colour);
             label.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             label.rectTransform.sizeDelta = new Vector2(b.Width * 1.4f, b.Height * 0.25f);
@@ -876,8 +970,8 @@ internal static class GambleShop
     }
 
     /// <summary>
-    /// Keeps the lever right next to the rightmost card, as tall as the cards (the cards move and scale with the
-    /// shop's own animations, so this runs every frame).
+    /// Puts the lever right next to the rightmost card, as tall as the cards, once per shop: after the cards' spawn
+    /// animation (or 3 s), so it neither jumps nor grows when a card is hovered. Hidden until then.
     /// </summary>
     private static void PlaceLever(StorePanel panel)
     {
@@ -899,15 +993,13 @@ internal static class GambleShop
         if (_lever == null || _leverPlaced) return;
         var cards = panel.activeImprovementCards;
         var now = Time.unscaledTime;
-        if (_leverShownAt <= 0f) _leverShownAt = now + 3f; // shown where it is after 3 s if the cards never settle
-        var settled = cards != null && cards.Count > 0;
-        for (var i = 0; settled && i < cards!.Count; i++)
+        if (_leverShownAt <= 0f) _leverShownAt = now + 3f; // placed by the cards as they are after 3 s if they never settle
+        if (cards == null || cards.Count == 0) return;
+        var settled = true;
+        for (var i = 0; settled && i < cards.Count; i++)
             if (cards[i] == null || !cards[i].HasSpawnAnimationFinished) settled = false;
-        if (!settled)
-        {
-            if (now >= _leverShownAt && !_lever.activeSelf) _lever.SetActive(true);
-            return;
-        }
+        if (!settled && now < _leverShownAt) return;
+        var reference = ReferenceCardSize(panel);
         var found = false;
         var right = float.MinValue;
         var top = float.MinValue;
@@ -916,7 +1008,7 @@ internal static class GambleShop
         {
             var card = cards[i];
             if (card == null || !card.gameObject.activeInHierarchy) continue;
-            var b = UiBounds.Of(panel.transform, card.transform);
+            var b = CardBoxIn(panel.transform, card, reference);
             if (b.Height < 50f) continue;
             found = true;
             right = Math.Max(right, b.MaxX);
@@ -924,11 +1016,7 @@ internal static class GambleShop
             bottom = Math.Min(bottom, b.MinY);
         }
 
-        if (!found)
-        {
-            if (now >= _leverShownAt && !_lever.activeSelf) _lever.SetActive(true);
-            return;
-        }
+        if (!found) return; // stays hidden rather than sitting over the cards; G still pulls
 
         var rect = _lever.transform.TryCast<RectTransform>();
         if (rect == null) return;
@@ -1004,7 +1092,7 @@ internal static class GambleShop
         if (panel == null) return;
         if (_toast == null)
         {
-            var text = Text(panel, panel.transform, "", 44f, Color.white);
+            var text = Text(FontSource(panel), panel.transform, "", 44f, Color.white);
             var rect = text.rectTransform;
             rect.anchorMin = new Vector2(0.5f, 0.84f);
             rect.anchorMax = new Vector2(0.5f, 0.84f);
