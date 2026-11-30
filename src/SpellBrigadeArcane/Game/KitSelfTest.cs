@@ -199,9 +199,10 @@ internal static class KitSelfTest
         {
             GambleShop.LeverAndCards(out var cardsRow, out _);
             var t = box.Value;
-            Mark(System.FormattableString.Invariant($"summary box x {t.MinX:0}..{t.MaxX:0}, y {t.MinY:0}..{t.MaxY:0}; cards y {cardsRow.MinY:0}..{cardsRow.MaxY:0}"));
+            var rest = GambleShop.SettledBottom() ?? cardsRow.MinY; // the hovered card hangs lower; judge against cards at rest
+            Mark(System.FormattableString.Invariant($"summary box x {t.MinX:0}..{t.MaxX:0}, y {t.MinY:0}..{t.MaxY:0}; cards y {cardsRow.MinY:0}..{cardsRow.MaxY:0}, at rest bottom {rest:0}"));
             Check(Math.Abs(t.CentreX - cardsRow.CentreX) < cardsRow.Width * 0.1f, "summary line is centred under the cards");
-            Check(t.MaxY <= cardsRow.MinY + 4f && t.MaxY > cardsRow.MinY - cardsRow.Height * 0.1f, "summary line sits right under the cards (not pushed down under the HUD)");
+            Check(t.MaxY <= rest + 4f && t.MaxY > rest - cardsRow.Height * 0.1f, "summary line sits right under the cards (not pushed down under the HUD)");
         }
         var duds = GambleShop.DudCards();
         if (duds > 0) Check(GambleShop.DudTags() == duds, $"every dud card says so on its face ({GambleShop.DudTags()} tags, {duds} duds)");

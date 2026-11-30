@@ -414,6 +414,29 @@ internal static class GambleShop
     }
 
     /// <summary>The cards' drawn box and the lever's box, both in the panel's space (for the placement check).</summary>
+    /// <summary>
+    /// The bottom of the cards at rest: the median of their bottoms (at most one card is hovered/selected and grown).
+    /// The summary line goes under this; null when no card is measurable.
+    /// </summary>
+    internal static float? SettledBottom()
+    {
+        var panel = NetworkSingleton<StoreManager>.Instance?.storePanel;
+        if (panel == null) return null;
+        var reference = ReferenceCardSize(panel);
+        var list = panel.activeImprovementCards;
+        var bottoms = new List<float>();
+        for (var i = 0; list != null && i < list.Count; i++)
+        {
+            if (list[i] == null || !list[i].gameObject.activeInHierarchy) continue;
+            var b = CardBoxIn(panel.transform, list[i], reference);
+            if (b.Height >= 50f) bottoms.Add(b.MinY);
+        }
+
+        if (bottoms.Count == 0) return null;
+        bottoms.Sort();
+        return bottoms[bottoms.Count / 2];
+    }
+
     internal static bool LeverAndCards(out UiBox cards, out UiBox lever)
     {
         cards = default;
@@ -1793,7 +1816,8 @@ internal static class GambleShop
             if (b.Height >= 50f) left = Math.Min(left, b.MinX);
         }
 
-        _row = new UiBox(left, bottom, right, top);
+        // the bottom of a card at rest: the hovered/selected card grows ~33 lower, and which one that is varies
+        _row = new UiBox(left, SettledBottom() ?? bottom, right, top);
         if (!_lever.activeSelf) _lever.SetActive(true);
         ModLog.InfoOnce("gamble-lever-placed", FormattableString.Invariant(
             $"GambleShop: lever placed at x {right + LeverGap:0}, y {(top + bottom) / 2f:0} (cards' right edge {right:0}, height {top - bottom:0}), scale {scale:0.00}."));
