@@ -1901,7 +1901,7 @@ internal static class GambleShop
         rect.anchorMax = new Vector2(0.5f, 0.5f);
         rect.pivot = new Vector2(0.5f, 1f);
         rect.sizeDelta = new Vector2(1600f, 90f);
-        _toastHome = Row(out var cards) ? new Vector2(cards.CentreX, cards.MinY - 18f) : new Vector2(0f, -300f); // under the level dots
+        _toastHome = Row(out var cards) ? new Vector2(cards.CentreX, cards.MinY - 50f) : new Vector2(0f, -300f); // under the level dots
         PlaceToast(1f);
 
         _toast.color = tone > 0 ? new Color(1f, 0.82f, 0.3f) : tone == 0 ? new Color(0.78f, 0.78f, 0.8f) : new Color(0.93f, 0.4f, 0.36f);
