@@ -71,6 +71,7 @@ internal static class GambleShop
         public readonly Dictionary<int, RectTransform> Faces = new(); // StartFace, ResultFace, or a rarity 0-3
         public float CellHeight;
         public Vector2 FaceHome;
+        public RectTransform? Window;
         public bool Landed;
     }
 
@@ -130,6 +131,8 @@ internal static class GambleShop
         }
 
         if (_lever == null) BuildLever(panel!);
+        PlaceLever(panel!);
+        AnimatePops(now);
         if (_spinning) Spin(manager!, panel!, now);
 
         if (!_spinning) AnimateLever(99f);
@@ -257,6 +260,7 @@ internal static class GambleShop
 
             reel.Landed = true;
             GambleCapture.Shot("landed" + Reels.IndexOf(reel));
+            LandingPop(panel, reel);
             if (reel.Overlay != null) Object.Destroy(reel.Overlay);
             reel.Overlay = null;
             if (panel.isOpen && !panel.HasChosenCard) Swap(manager, panel, reel.Old, reel.Next);
@@ -372,25 +376,33 @@ internal static class GambleShop
     {
         ModLog.StepOnce("gamble-reel", "GambleShop: first reel");
         var cardRect = reel.Card.transform.TryCast<RectTransform>();
-        var size = cardRect != null && cardRect.rect.height > 10f ? cardRect.rect.size : new Vector2(300f, 440f);
+        var size = cardRect != null ? cardRect.rect.size : Vector2.zero;
         var pivot = cardRect != null ? cardRect.pivot : new Vector2(0.5f, 0.5f);
+        // What the card shows (frame, the badge on top, ...) in its own space: a spell card's own rect can be empty, so
+        // the window is the bounds of everything visible on it.
+        var bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(reel.Card.transform);
+        var window = new Vector2(bounds.size.x, bounds.size.y);
+        if (window.y < 50f) window = size.y > 50f ? size : new Vector2(300f, 440f);
+        var centre = new Vector2(bounds.center.x, bounds.center.y);
 
         var overlay = new GameObject("ARC_GambleReel");
         overlay.transform.SetParent(reel.Card.transform, false);
         var rect = overlay.AddComponent<RectTransform>();
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
+        rect.anchorMin = pivot; // anchored at the card's pivot: anchoredPosition is then the card's own local space
+        rect.anchorMax = pivot;
         rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.offsetMin = new Vector2(-ReelPad, -ReelPad);
-        rect.offsetMax = new Vector2(ReelPad, ReelPad);
+        rect.sizeDelta = window + new Vector2(2f * ReelPad, 2f * ReelPad);
+        rect.anchoredPosition = centre;
         var back = overlay.AddComponent<Image>();
-        back.color = new Color(0.05f, 0.02f, 0.08f, 0.94f);
+        back.color = new Color(0.04f, 0.02f, 0.06f, 1f);
         back.raycastTarget = true; // the spinning card can't be clicked through the reel
         overlay.AddComponent<RectMask2D>();
         reel.Overlay = overlay;
-        reel.CellHeight = size.y + 2f * ReelPad;
-        // The window's centre is the card's centre; a face with the card's pivot sits on the card at this position.
-        reel.FaceHome = new Vector2((pivot.x - 0.5f) * size.x, (pivot.y - 0.5f) * size.y);
+        reel.CellHeight = window.y + 2f * ReelPad;
+        // A face is a copy of the card, so its own origin must sit where the card's is: the window's centre is at
+        // `centre` in the card's space, so the card's origin is at -centre in the window's.
+        reel.FaceHome = -centre;
+        reel.Window = rect;
         reel.Strip = Gamble.ReelStrip(Math.Max(0, startRarity), reel.Outcome.Rarity, Gamble.ReelCells, Rng);
 
         var item = reel.Old.TryCast<ImprovementItem>()!;
@@ -544,10 +556,12 @@ internal static class GambleShop
         var root = new GameObject("ARC_GambleLever");
         root.transform.SetParent(panel.transform, false);
         var rect = root.AddComponent<RectTransform>();
-        rect.anchorMin = new Vector2(1f, 0.5f);
-        rect.anchorMax = new Vector2(1f, 0.5f);
-        rect.pivot = new Vector2(1f, 0.5f);
-        rect.anchoredPosition = new Vector2(-40f, -20f);
+        var panelRect = panel.transform.TryCast<RectTransform>();
+        var origin = panelRect != null ? panelRect.pivot : new Vector2(0.5f, 0.5f);
+        rect.anchorMin = origin; // anchored at the panel's pivot: anchoredPosition is the panel's own local space
+        rect.anchorMax = origin;
+        rect.pivot = new Vector2(0f, 0.5f);
+        rect.anchoredPosition = new Vector2(600f, 0f); // until PlaceLever finds the cards
         rect.sizeDelta = new Vector2(LeverWidth, LeverHeight);
 
         var baseArt = IconSprites.Named("lever_base.png");
@@ -642,6 +656,122 @@ internal static class GambleShop
         if (sprite != null) rect.GetComponent<Image>().sprite = sprite;
         return rect;
     }
+
+    private sealed class Pop
+    {
+        public GameObject? Root;
+        public RectTransform? Rect;
+        public TMP_Text? Label;
+        public Image? Flash;
+        public float Start;
+        public Vector2 From;
+    }
+
+    private static readonly List<Pop> Pops = new();
+    private const float PopSeconds = 1.1f;
+
+    /// <summary>
+    /// The moment a reel lands: a flash in the new rarity's colour over the card and "UP" / "DOWN" / "x1.5" / "DUD"
+    /// rising from it (on the panel, since the card itself is replaced right after).
+    /// </summary>
+    private static void LandingPop(StorePanel panel, Reel reel)
+    {
+        try
+        {
+            if (reel.Window == null) return;
+            var panelRect = panel.transform.TryCast<RectTransform>();
+            if (panelRect == null) return;
+            var b = RectTransformUtility.CalculateRelativeRectTransformBounds(panel.transform, reel.Window.transform);
+            var root = new GameObject("ARC_GamblePop");
+            root.transform.SetParent(panel.transform, false);
+            var rect = root.AddComponent<RectTransform>();
+            rect.anchorMin = panelRect.pivot;
+            rect.anchorMax = panelRect.pivot;
+            rect.sizeDelta = new Vector2(b.size.x, b.size.y);
+            rect.anchoredPosition = new Vector2(b.center.x, b.center.y);
+            var flash = root.AddComponent<Image>();
+            var colour = RarityColors[Math.Clamp(reel.Outcome.Rarity, 0, 3)];
+            flash.color = new Color(colour.r, colour.g, colour.b, 0.55f);
+            flash.raycastTarget = false;
+            var label = Text(panel, root.transform, Gamble.LandingText(reel.Outcome), 64f,
+                reel.Outcome.Won ? new Color(1f, 0.86f, 0.35f) : new Color(0.95f, 0.5f, 0.42f));
+            label.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+            label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            label.rectTransform.sizeDelta = new Vector2(b.size.x, 90f);
+            label.outlineWidth = 0.25f;
+            label.outlineColor = new Color32(20, 8, 24, 255);
+            Pops.Add(new Pop { Root = root, Rect = label.rectTransform, Label = label, Flash = flash, Start = Time.unscaledTime });
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-pop", $"GambleShop: no landing flash ({ex.Message}).");
+        }
+    }
+
+    private static void AnimatePops(float now)
+    {
+        for (var i = Pops.Count - 1; i >= 0; i--)
+        {
+            var pop = Pops[i];
+            var t = (now - pop.Start) / PopSeconds;
+            if (t >= 1f || pop.Root == null)
+            {
+                if (pop.Root != null) Object.Destroy(pop.Root);
+                Pops.RemoveAt(i);
+                continue;
+            }
+
+            if (pop.Flash != null)
+            {
+                var c = pop.Flash.color;
+                pop.Flash.color = new Color(c.r, c.g, c.b, 0.55f * Math.Max(0f, 1f - t * 3f));
+            }
+
+            if (pop.Rect != null)
+            {
+                var grow = t < 0.15f ? 0.6f + 0.6f * (t / 0.15f) : 1.2f - 0.2f * Math.Min(1f, (t - 0.15f) / 0.2f);
+                pop.Rect.localScale = new Vector3(grow, grow, 1f);
+                pop.Rect.anchoredPosition = new Vector2(0f, 120f * t);
+            }
+
+            if (pop.Label != null) pop.Label.alpha = t < 0.7f ? 1f : 1f - (t - 0.7f) / 0.3f;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the lever right next to the rightmost card, as tall as the cards (the cards move and scale with the
+    /// shop's own animations, so this runs every frame).
+    /// </summary>
+    private static void PlaceLever(StorePanel panel)
+    {
+        if (_lever == null) return;
+        var cards = panel.activeImprovementCards;
+        if (cards == null || cards.Count == 0) return;
+        var found = false;
+        var right = float.MinValue;
+        var top = float.MinValue;
+        var bottom = float.MaxValue;
+        for (var i = 0; i < cards.Count; i++)
+        {
+            var card = cards[i];
+            if (card == null || !card.gameObject.activeInHierarchy) continue;
+            var b = RectTransformUtility.CalculateRelativeRectTransformBounds(panel.transform, card.transform);
+            if (b.size.y < 50f) continue;
+            found = true;
+            right = Math.Max(right, b.max.x);
+            top = Math.Max(top, b.max.y);
+            bottom = Math.Min(bottom, b.min.y);
+        }
+
+        if (!found) return;
+        var rect = _lever.transform.TryCast<RectTransform>();
+        if (rect == null) return;
+        var scale = Math.Clamp((top - bottom) * 0.8f / LeverHeight, 0.3f, 3f);
+        rect.localScale = new Vector3(scale, scale, 1f);
+        rect.anchoredPosition = new Vector2(right + LeverGap, (top + bottom) / 2f);
+    }
+
+    private const float LeverGap = 36f;
 
     private static RectTransform Box(Transform parent, string name, Color color, Vector2 size)
     {
@@ -757,6 +887,9 @@ internal static class GambleShop
         foreach (var reel in Reels)
             if (reel.Overlay != null) Object.Destroy(reel.Overlay);
         Reels.Clear();
+        foreach (var pop in Pops)
+            if (pop.Root != null) Object.Destroy(pop.Root);
+        Pops.Clear();
         if (_toast != null) _toast.gameObject.SetActive(false);
         if (_lever != null) Object.Destroy(_lever);
         _lever = null;

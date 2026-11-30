@@ -14,8 +14,8 @@ using Object = UnityEngine.Object;
 /// </summary>
 internal static class GambleCapture
 {
-    private const int MaxPulls = 3;
-    private static readonly float[] DuringAt = { 0.5f, 1.4f, 2.4f };
+    private const int MaxPulls = 2;
+    private const float Every = 0.2f; // a frame every 0.2 s through the whole spin
 
     private static int _pulls;
     private static bool _active;
@@ -34,21 +34,21 @@ internal static class GambleCapture
 
     public static void During(float elapsed)
     {
-        if (!_active || _nextDuring >= DuringAt.Length || elapsed < DuringAt[_nextDuring]) return;
-        Shot($"spin{DuringAt[_nextDuring]:0.0}s");
+        if (!_active || elapsed < (_nextDuring + 1) * Every) return;
         _nextDuring++;
+        Shot(FormattableString.Invariant($"spin{_nextDuring * Every:00.0}s"));
     }
 
     public static void Shot(string tag)
     {
         if (!_active || ArcaneRunner.Instance == null) return;
         var dir = Path.Combine(Paths.BepInExRootPath, "ArcaneCaptures");
-        var file = Path.Combine(dir, $"gamble_{_stamp}_{_pulls}_{tag}.png");
+        var file = Path.Combine(dir, $"gamble_{_stamp}_{_pulls}_{tag}.jpg");
         ArcaneRunner.Instance.StartCoroutine(Capture(dir, file).WrapToIl2Cpp());
     }
 
     /// <summary>
-    /// The whole screen, UI included, read at the end of the frame into a texture and written as PNG. (The game's
+    /// The whole screen, UI included, read at the end of the frame into a texture and written as JPG. (The game's
     /// ScreenCapture.CaptureScreenshot(path) can't be called through this interop: its string argument fails.)
     /// </summary>
     private static IEnumerator Capture(string dir, string file)
@@ -59,7 +59,7 @@ internal static class GambleCapture
         {
             Directory.CreateDirectory(dir);
             tex = ScreenCapture.CaptureScreenshotAsTexture();
-            File.WriteAllBytes(file, ImageConversion.EncodeToPNG(tex));
+            File.WriteAllBytes(file, ImageConversion.EncodeToJPG(tex, 80));
             ModLog.Info($"GambleCapture: {file}");
         }
         catch (Exception ex)
