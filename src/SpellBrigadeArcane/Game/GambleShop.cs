@@ -960,7 +960,8 @@ internal static class GambleShop
         foreach (var canvas in canvases) Object.DestroyImmediate(canvas);
         foreach (var group in copy.GetComponentsInChildren<CanvasGroup>(true))
         {
-            group.alpha = 1f;
+            // alpha stays as the real card had it: the cards keep hover/highlight layers faded out with groups, and
+            // forcing them to 1 painted the copies in a flat rarity colour
             group.interactable = false;
             group.blocksRaycasts = false;
         }
