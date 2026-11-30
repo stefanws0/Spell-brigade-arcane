@@ -1,0 +1,275 @@
+namespace SpellBrigadeArcane.Game;
+
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+/// <summary>
+/// The slot machine's juice, all in the shop's UI:
+/// - sparkle bursts and an expanding ring in the rarity colour when a reel lands up
+/// - a grey puff when it lands down
+/// - a coin shower and a short panel shake for a jackpot
+/// - the landed card's punch (up) or wobble (down)
+/// Particles are plain UI images on the panel, moved here each frame (unscaled time: the shop pauses the game).
+/// </summary>
+internal static class GambleFx
+{
+    private sealed class Particle
+    {
+        public RectTransform Rect = null!;
+        public Image Image = null!;
+        public Vector2 Pos, Vel;
+        public float Gravity, Drag, Born, Life, Spin, Size0, Size1, Alpha0, Flip;
+        public Color Color;
+    }
+
+    private sealed class Wobble
+    {
+        public Transform Target = null!;
+        public Vector3 BaseScale, BasePos;
+        public float Start, Length, Amount;
+        public bool Punch; // true: scale punch, false: sideways shake
+    }
+
+    private static readonly List<Particle> Particles = new();
+    private static readonly List<Wobble> Wobbles = new();
+    private static Sprite? _star, _ring, _disc;
+    private const int MaxParticles = 220;
+
+    public static int Spawned { get; private set; }
+
+    /// <summary>A reel landed one rarity up (or the Legendary ×1.5 win): ring + sparkles from the card's centre.</summary>
+    public static void Win(Transform panel, Vector2 centre, Vector2 cardSize, Color colour, bool big)
+    {
+        Ring(panel, centre, cardSize.x * 0.55f, cardSize.x * (big ? 1.9f : 1.45f), colour, big ? 0.7f : 0.5f);
+        var n = big ? 46 : 26;
+        for (var i = 0; i < n; i++)
+        {
+            var a = (float)(Rng.NextDouble() * Math.PI * 2);
+            var speed = Lerp(380f, big ? 1250f : 900f, (float)Rng.NextDouble());
+            var c = Color.Lerp(colour, Color.white, (float)Rng.NextDouble() * 0.45f);
+            Spawn(panel, Star(), centre + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * cardSize.x * 0.12f,
+                new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * speed, 900f, 2.2f, Lerp(0.6f, 1.1f, (float)Rng.NextDouble()),
+                Lerp(30f, 64f, (float)Rng.NextDouble()), 6f, c, Lerp(-360f, 360f, (float)Rng.NextDouble()));
+        }
+    }
+
+    /// <summary>A reel landed one rarity down (or a dud): a heavy grey puff sinking from the card's bottom half.</summary>
+    public static void Loss(Transform panel, Vector2 centre, Vector2 cardSize, Color colour)
+    {
+        var grey = Color.Lerp(colour, new Color(0.45f, 0.45f, 0.5f), 0.6f);
+        for (var i = 0; i < 16; i++)
+        {
+            var x = Lerp(-0.45f, 0.45f, (float)Rng.NextDouble()) * cardSize.x;
+            Spawn(panel, Disc(), centre + new Vector2(x, -cardSize.y * Lerp(0.05f, 0.35f, (float)Rng.NextDouble())),
+                new Vector2(x * 0.6f, Lerp(-160f, -40f, (float)Rng.NextDouble())), -60f, 1.8f, Lerp(0.7f, 1.1f, (float)Rng.NextDouble()),
+                Lerp(60f, 110f, (float)Rng.NextDouble()), Lerp(160f, 260f, (float)Rng.NextDouble()), new Color(grey.r, grey.g, grey.b, 0.45f), 0f);
+        }
+    }
+
+    /// <summary>Jackpot: gold coins rain over the cards and the shop gives a short shake.</summary>
+    public static void Jackpot(Transform panel, float left, float right, float top)
+    {
+        var gold = new Color(1f, 0.8f, 0.25f);
+        for (var i = 0; i < 70; i++)
+        {
+            var x = Lerp(left, right, (float)Rng.NextDouble());
+            var p = Spawn(panel, Disc(), new Vector2(x, top + Lerp(40f, 600f, (float)Rng.NextDouble())),
+                new Vector2(Lerp(-120f, 120f, (float)Rng.NextDouble()), Lerp(-200f, 100f, (float)Rng.NextDouble())), 1500f, 0.4f,
+                Lerp(1.4f, 2.1f, (float)Rng.NextDouble()), Lerp(34f, 52f, (float)Rng.NextDouble()), 0f,
+                Color.Lerp(gold, Color.white, (float)Rng.NextDouble() * 0.3f), 0f);
+            if (p != null) p.Flip = Lerp(5f, 11f, (float)Rng.NextDouble()); // coins turning over as they fall
+        }
+
+        Shake(panel, 0.4f, 14f);
+    }
+
+    /// <summary>The landed card pops (up) or wobbles sideways (down).</summary>
+    public static void Punch(Transform target, bool up)
+    {
+        if (target == null) return;
+        Wobbles.RemoveAll(w => w.Target == target);
+        Wobbles.Add(new Wobble
+        {
+            Target = target, BaseScale = target.localScale, BasePos = target.localPosition, Start = Time.unscaledTime,
+            Length = up ? 0.35f : 0.4f, Amount = up ? 0.12f : 18f, Punch = up,
+        });
+    }
+
+    private static void Shake(Transform target, float length, float amount)
+    {
+        Wobbles.RemoveAll(w => w.Target == target);
+        Wobbles.Add(new Wobble
+        {
+            Target = target, BaseScale = target.localScale, BasePos = target.localPosition, Start = Time.unscaledTime,
+            Length = length, Amount = amount, Punch = false,
+        });
+    }
+
+    private static void Ring(Transform panel, Vector2 centre, float from, float to, Color colour, float life)
+    {
+        var p = Spawn(panel, RingSprite(), centre, Vector2.zero, 0f, 0f, life, from, to, new Color(colour.r, colour.g, colour.b, 0.9f), 0f);
+    }
+
+    public static void Update()
+    {
+        var now = Time.unscaledTime;
+        var dt = Math.Min(Time.unscaledDeltaTime, 0.05f);
+        for (var i = Particles.Count - 1; i >= 0; i--)
+        {
+            var p = Particles[i];
+            var t = (now - p.Born) / p.Life;
+            if (p.Rect == null || t >= 1f)
+            {
+                if (p.Rect != null) Object.Destroy(p.Rect.gameObject);
+                Particles.RemoveAt(i);
+                continue;
+            }
+
+            p.Vel *= (float)Math.Exp(-p.Drag * dt);
+            p.Vel.y -= p.Gravity * dt;
+            p.Pos += p.Vel * dt;
+            p.Rect.anchoredPosition = p.Pos;
+            var size = Lerp(p.Size0, p.Size1, EaseOut(t));
+            var flip = p.Flip > 0f ? Math.Abs((float)Math.Cos((now - p.Born) * p.Flip)) * 0.85f + 0.15f : 1f;
+            p.Rect.sizeDelta = new Vector2(size * flip, size);
+            p.Rect.localRotation = Quaternion.Euler(0f, 0f, p.Spin * (now - p.Born));
+            var fade = t < 0.6f ? 1f : 1f - (t - 0.6f) / 0.4f;
+            p.Image.color = new Color(p.Color.r, p.Color.g, p.Color.b, p.Color.a * fade);
+        }
+
+        for (var i = Wobbles.Count - 1; i >= 0; i--)
+        {
+            var w = Wobbles[i];
+            if (w.Target == null)
+            {
+                Wobbles.RemoveAt(i);
+                continue;
+            }
+
+            var t = (now - w.Start) / w.Length;
+            if (t >= 1f)
+            {
+                w.Target.localScale = w.BaseScale;
+                w.Target.localPosition = w.BasePos;
+                Wobbles.RemoveAt(i);
+                continue;
+            }
+
+            var damp = (1f - t) * (1f - t);
+            if (w.Punch)
+            {
+                var k = 1f + w.Amount * (float)Math.Sin(t * Math.PI * 2.5) * damp;
+                w.Target.localScale = w.BaseScale * k;
+            }
+            else
+            {
+                var dx = w.Amount * (float)Math.Sin(t * Math.PI * 9) * damp;
+                var dy = w.Amount * 0.35f * (float)Math.Sin(t * Math.PI * 7 + 1.3) * damp;
+                w.Target.localPosition = w.BasePos + new Vector3(dx, dy, 0f);
+            }
+        }
+    }
+
+    public static void Clear()
+    {
+        foreach (var p in Particles)
+            if (p.Rect != null) Object.Destroy(p.Rect.gameObject);
+        Particles.Clear();
+        foreach (var w in Wobbles)
+        {
+            if (w.Target == null) continue;
+            w.Target.localScale = w.BaseScale;
+            w.Target.localPosition = w.BasePos;
+        }
+
+        Wobbles.Clear();
+    }
+
+    private static Particle? Spawn(Transform panel, Sprite? sprite, Vector2 pos, Vector2 vel, float gravity, float drag, float life,
+        float size0, float size1, Color color, float spin)
+    {
+        if (Particles.Count >= MaxParticles || sprite == null) return null; // no square blobs if a sprite failed
+        var go = new GameObject("ARC_GambleFx");
+        go.transform.SetParent(panel, false);
+        var rect = go.AddComponent<RectTransform>();
+        var panelRect = panel.TryCast<RectTransform>();
+        var anchor = panelRect != null ? panelRect.pivot : new Vector2(0.5f, 0.5f);
+        rect.anchorMin = anchor;
+        rect.anchorMax = anchor;
+        rect.sizeDelta = new Vector2(size0, size0);
+        rect.anchoredPosition = pos;
+        var image = go.AddComponent<Image>();
+        image.sprite = sprite;
+        image.color = color;
+        image.raycastTarget = false;
+        var p = new Particle
+        {
+            Rect = rect, Image = image, Pos = pos, Vel = vel, Gravity = gravity, Drag = drag, Born = Time.unscaledTime, Life = life,
+            Size0 = size0, Size1 = size1, Color = color, Spin = spin,
+        };
+        Particles.Add(p);
+        Spawned++;
+        return p;
+    }
+
+    private static readonly System.Random Rng = new();
+
+    private static float Lerp(float a, float b, float t) => a + (b - a) * t;
+
+    private static float EaseOut(float t) => 1f - (1f - t) * (1f - t);
+
+    // ---- sprites made once at runtime ----
+
+    private static Sprite? Star() => _star ??= Make("ARC_Star", 64, (x, y) =>
+    {
+        // a four-point sparkle: two thin crossed glows and a soft core
+        var ax = Math.Abs(x);
+        var ay = Math.Abs(y);
+        var cross = Math.Max(Math.Exp(-ax * 16) * Math.Exp(-ay * 2.6), Math.Exp(-ay * 16) * Math.Exp(-ax * 2.6));
+        var core = Math.Exp(-(x * x + y * y) * 18);
+        return (float)Math.Min(1.0, cross + core);
+    });
+
+    private static Sprite? RingSprite() => _ring ??= Make("ARC_Ring", 128, (x, y) =>
+    {
+        var d = Math.Sqrt(x * x + y * y);
+        return (float)Math.Exp(-Math.Pow((d - 0.86) / 0.07, 2));
+    });
+
+    private static Sprite? Disc() => _disc ??= Make("ARC_Disc", 64, (x, y) =>
+    {
+        var d = Math.Sqrt(x * x + y * y);
+        return (float)Math.Clamp((1.0 - d) * 6.0, 0.0, 1.0) * (float)(0.75 + 0.25 * Math.Clamp(1.0 - d, 0, 1));
+    });
+
+    /// <summary>A white sprite whose alpha is <paramref name="alpha"/>(x, y) with x, y in -1..1.</summary>
+    private static Sprite? Make(string name, int n, Func<double, double, float> alpha)
+    {
+        try
+        {
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { name = name };
+            for (var y = 0; y < n; y++)
+            for (var x = 0; x < n; x++)
+            {
+                var u = (x + 0.5) / n * 2 - 1;
+                var v = (y + 0.5) / n * 2 - 1;
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, Math.Clamp(alpha(u, v), 0f, 1f)));
+            }
+
+            tex.Apply();
+            Object.DontDestroyOnLoad(tex);
+            var sprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f));
+            sprite.name = name;
+            Object.DontDestroyOnLoad(sprite);
+            return sprite;
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-fx-sprite", $"GambleFx: can't make the {name} sprite ({ex.Message}).");
+            return null;
+        }
+    }
+}

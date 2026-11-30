@@ -77,6 +77,7 @@ internal static class GambleShop
         public readonly List<(CanvasGroup Group, float Alpha, bool Added)> Hidden = new();
         public readonly List<Graphic> HiddenGraphics = new();
         public bool Landed;
+        public int LastCell = -1;
     }
 
     /// <summary>Landed reels' result faces, kept over the new card until it has finished flying in (or 1.5 s).</summary>
@@ -171,6 +172,8 @@ internal static class GambleShop
         }
         PlaceLever(panel!);
         AnimatePops(now);
+        GambleFx.Update();
+        AnimateToast(now);
         if (_spinning) Spin(manager!, panel!, now);
         UpdateLingering(panel!, now);
 
@@ -465,6 +468,7 @@ internal static class GambleShop
 
         _spinning = true;
         _spinStart = Time.unscaledTime;
+        GambleSound.Play("lever", 1f);
         GambleCapture.StartPull();
         ModLog.Info($"GambleShop: pull! {Reels.Count} reel(s), {Charges.Left} pull(s) left.");
     }
@@ -483,7 +487,9 @@ internal static class GambleShop
                 if (hidden.Group != null && hidden.Group.alpha != 0f) hidden.Group.alpha = 0f; // the card's own animations may fade it back in
             foreach (var graphic in reel.HiddenGraphics)
                 if (graphic != null && graphic.enabled) graphic.enabled = false;
-            PlaceFaces(reel, Gamble.ReelPosition(elapsed, reel.StopAt, Gamble.ReelCells));
+            var pos = Gamble.ReelPosition(elapsed, reel.StopAt, Gamble.ReelCells);
+            PlaceFaces(reel, pos);
+            Tick(reel, pos, now);
 
             if (elapsed < reel.StopAt + 0.15f)
             {
@@ -505,6 +511,7 @@ internal static class GambleShop
                 reel.Overlay = null;
             }
 
+            Landed(panel, reel); // sound, sparkles, punch: before the text, so the text draws over them
             LandingPop(panel, reel); // after the overlay moved to the panel, so the text draws over the face
             ShowCard(reel);
             if (reel.Overlay != null) Object.Destroy(reel.Overlay);
@@ -520,6 +527,50 @@ internal static class GambleShop
         Toast(summary, good);
         ModLog.Info($"GambleShop: {summary}; {Charges.Left} pull(s) left.");
         Reels.Clear();
+    }
+
+    private static float _lastTick;
+
+    /// <summary>A detent click each time a reel moves on to the next face (the clicks slow down with the reel).</summary>
+    private static void Tick(Reel reel, float pos, float now)
+    {
+        var cell = (int)Math.Floor(pos);
+        if (cell == reel.LastCell) return;
+        var first = reel.LastCell < 0;
+        reel.LastCell = cell;
+        if (first || now - _lastTick < 0.035f) return; // several reels ticking together sound like one rattle
+        _lastTick = now;
+        var progress = cell / (float)Math.Max(1, Gamble.ReelCells - 1);
+        GambleSound.Play("tick", 0.3f + 0.25f * progress, 0.95f + 0.2f * progress + (float)(Rng.NextDouble() * 0.04));
+    }
+
+    /// <summary>A reel has landed: the latch, the result stinger and the card's burst / puff and punch / wobble.</summary>
+    private static void Landed(StorePanel panel, Reel reel)
+    {
+        try
+        {
+            var o = reel.Outcome;
+            var jackpot = o.Won && o.ValueMultiplier > 1f;
+            GambleSound.Play("stop", 0.85f, 1f + 0.03f * Reels.IndexOf(reel));
+            if (jackpot) GambleSound.Play("jackpot", 1f);
+            else if (o.Won) GambleSound.Play("up", 0.9f, o.Rarity >= Gamble.Legendary ? 1.12f : o.Rarity >= 2 ? 1.06f : 1f);
+            else if (o.Dud) GambleSound.Play("dud", 0.9f);
+            else GambleSound.Play("down", 0.85f);
+
+            if (reel.Window == null) return;
+            var b = RectIn(panel.transform, reel.Window);
+            var centre = new Vector2(b.CentreX, b.CentreY);
+            var size = new Vector2(b.Width, reel.ContentHeight > 0f ? b.Height * reel.ContentHeight / Math.Max(1f, reel.CellHeight) : b.Height);
+            var colour = RarityColors[Math.Clamp(o.Rarity, 0, 3)];
+            if (o.Won) GambleFx.Win(panel.transform, centre, size, colour, jackpot);
+            else GambleFx.Loss(panel.transform, centre, size, colour);
+            GambleFx.Punch(reel.Window.transform, o.Won);
+            if (jackpot && LeverAndCards(out var cards, out _)) GambleFx.Jackpot(panel.transform, cards.MinX, cards.MaxX, cards.MaxY);
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-landed-fx", $"GambleShop: no landing effects ({ex.GetType().Name}: {ex.Message}).");
+        }
     }
 
     private static void HideTooltips(StoreCard card)
@@ -1222,17 +1273,20 @@ internal static class GambleShop
         public GameObject? Root;
         public RectTransform? Rect;
         public TMP_Text? Label;
-        public Image? Flash;
+        public TMP_Text? Glow;
         public float Start;
-        public Vector2 From;
+        public int Kind; // 0 up, 1 jackpot, 2 down, 3 dud
+        public Color Colour;
+        public Vector2 Home;
     }
 
     private static readonly List<Pop> Pops = new();
-    private const float PopSeconds = 1.1f;
+    private const float PopSeconds = 1.5f;
 
     /// <summary>
-    /// The moment a reel lands: a flash in the new rarity's colour over the card and "UP" / "DOWN" / "x1.5" / "DUD"
-    /// rising from it (on the panel, since the card itself is replaced right after).
+    /// The result word over a landed card ("UP", "x1.5", "DOWN", "DUD"): it slams in with an overshoot, a soft glow in
+    /// the new rarity's colour behind it, then floats up (wins) or sinks and tilts (losses) as it fades. It lives on the
+    /// panel, since the card itself is replaced right after.
     /// </summary>
     private static void LandingPop(StorePanel panel, Reel reel)
     {
@@ -1242,6 +1296,9 @@ internal static class GambleShop
             var panelRect = panel.transform.TryCast<RectTransform>();
             if (panelRect == null) return;
             var b = RectIn(panel.transform, reel.Window);
+            var o = reel.Outcome;
+            var kind = o.Won ? (o.ValueMultiplier > 1f ? 1 : 0) : o.Dud ? 3 : 2;
+            var colour = kind == 1 ? new Color(1f, 0.82f, 0.3f) : RarityColors[Math.Clamp(o.Rarity, 0, 3)];
             var root = new GameObject("ARC_GamblePop");
             root.transform.SetParent(panel.transform, false);
             var rect = root.AddComponent<RectTransform>();
@@ -1249,20 +1306,38 @@ internal static class GambleShop
             rect.anchorMax = panelRect.pivot;
             rect.sizeDelta = new Vector2(b.Width, b.Height);
             rect.anchoredPosition = new Vector2(b.CentreX, b.CentreY);
-            Image? flash = null;
-            var colour = RarityColors[Math.Clamp(reel.Outcome.Rarity, 0, 3)];
-            var label = Text(FontSource(panel), root.transform, Gamble.LandingText(reel.Outcome), Math.Max(80f, b.Height * 0.16f), colour);
-            label.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
-            label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            label.rectTransform.sizeDelta = new Vector2(b.Width * 1.4f, b.Height * 0.25f);
-            label.outlineWidth = 0.25f;
-            label.outlineColor = new Color32(20, 8, 24, 255);
-            Pops.Add(new Pop { Root = root, Rect = label.rectTransform, Label = label, Flash = flash, Start = Time.unscaledTime });
+            var text = Gamble.LandingText(o);
+            var size = Math.Max(90f, b.Height * (kind == 1 ? 0.2f : 0.17f));
+            var font = FontSource(panel);
+
+            // the glow: the same word, thick soft outline in the rarity colour, behind the main word
+            var glow = Text(font, root.transform, text, size, new Color(colour.r, colour.g, colour.b, 0.5f));
+            Place(glow.rectTransform, b);
+            glow.outlineWidth = 0.45f;
+            glow.outlineColor = new Color32((byte)(colour.r * 255), (byte)(colour.g * 255), (byte)(colour.b * 255), 110);
+            glow.rectTransform.localScale = new Vector3(1.08f, 1.08f, 1f);
+
+            var label = Text(font, root.transform, text, size, Color.white);
+            Place(label.rectTransform, b);
+            label.enableVertexGradient = true; // white at the top into the rarity colour: reads as lit, not flat
+            var light = Color.Lerp(colour, Color.white, kind >= 2 ? 0.35f : 0.7f);
+            label.colorGradient = new VertexGradient(light, light, colour, colour);
+            label.outlineWidth = 0.22f;
+            label.outlineColor = new Color32(18, 8, 24, 255);
+            Pops.Add(new Pop { Root = root, Rect = rect, Label = label, Glow = glow, Start = Time.unscaledTime, Kind = kind, Colour = colour, Home = rect.anchoredPosition });
         }
         catch (Exception ex)
         {
-            ModLog.WarnOnce("gamble-pop", $"GambleShop: no landing flash ({ex.Message}).");
+            ModLog.WarnOnce("gamble-pop", $"GambleShop: no landing text ({ex.Message}).");
         }
+    }
+
+    private static void Place(RectTransform rect, UiBox window)
+    {
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.sizeDelta = new Vector2(window.Width * 1.5f, window.Height * 0.3f);
+        rect.anchoredPosition = Vector2.zero;
     }
 
     private static void AnimatePops(float now)
@@ -1271,28 +1346,45 @@ internal static class GambleShop
         {
             var pop = Pops[i];
             var t = (now - pop.Start) / PopSeconds;
-            if (t >= 1f || pop.Root == null)
+            if (t >= 1f || pop.Root == null || pop.Rect == null)
             {
                 if (pop.Root != null) Object.Destroy(pop.Root);
                 Pops.RemoveAt(i);
                 continue;
             }
 
-            if (pop.Flash != null)
+            // slam in: 0.25 -> 1.3 in 0.1, settle to 1 by 0.25 (an overshoot reads as impact)
+            var scale = t < 0.07f ? 0.25f + 1.05f * EaseOutCubic(t / 0.07f) : t < 0.2f ? 1.3f - 0.3f * EaseOutCubic((t - 0.07f) / 0.13f) : 1f;
+            var win = pop.Kind <= 1;
+            var drift = t < 0.55f ? 0f : EaseInCubic((t - 0.55f) / 0.45f);
+            var y = win ? 150f * drift : -90f * EaseOutCubic(Math.Max(0f, (t - 0.15f) / 0.85f));
+            var x = pop.Kind == 3 ? 16f * (float)Math.Sin(t * 60f) * Math.Max(0f, 1f - t * 3f) : 0f; // a dud rattles
+            var tilt = win ? 0f : -7f * EaseOutCubic(Math.Min(1f, t / 0.4f));
+            if (pop.Kind == 1) scale *= 1f + 0.06f * (float)Math.Sin(t * 28f) * Math.Max(0f, 1f - t); // the jackpot throbs
+            pop.Rect.localScale = new Vector3(scale, scale, 1f);
+            pop.Rect.localRotation = Quaternion.Euler(0f, 0f, tilt);
+            pop.Rect.anchoredPosition = pop.Home + new Vector2(x, y);
+            var alpha = t < 0.7f ? 1f : 1f - (t - 0.7f) / 0.3f;
+            if (pop.Label != null) pop.Label.alpha = alpha;
+            if (pop.Glow != null)
             {
-                var c = pop.Flash.color;
-                pop.Flash.color = new Color(c.r, c.g, c.b, 0.55f * Math.Max(0f, 1f - t * 3f));
+                var flare = t < 0.12f ? 1f : 0.55f + 0.15f * (float)Math.Sin(t * 18f);
+                pop.Glow.alpha = alpha * flare;
             }
-
-            if (pop.Rect != null)
-            {
-                var grow = t < 0.15f ? 0.6f + 0.6f * (t / 0.15f) : 1.2f - 0.2f * Math.Min(1f, (t - 0.15f) / 0.2f);
-                pop.Rect.localScale = new Vector3(grow, grow, 1f);
-                pop.Rect.anchoredPosition = new Vector2(0f, 120f * t);
-            }
-
-            if (pop.Label != null) pop.Label.alpha = t < 0.7f ? 1f : 1f - (t - 0.7f) / 0.3f;
         }
+    }
+
+    private static float EaseOutCubic(float t)
+    {
+        t = Math.Clamp(t, 0f, 1f);
+        var u = 1f - t;
+        return 1f - u * u * u;
+    }
+
+    private static float EaseInCubic(float t)
+    {
+        t = Math.Clamp(t, 0f, 1f);
+        return t * t * t;
     }
 
     /// <summary>
@@ -1438,6 +1530,24 @@ internal static class GambleShop
         _toast.gameObject.SetActive(true);
         _toast.transform.SetAsLastSibling();
         _toastUntil = Time.unscaledTime + ToastSeconds;
+        _toastShownAt = Time.unscaledTime;
+        var top = Color.Lerp(_toast.color, Color.white, 0.55f);
+        _toast.enableVertexGradient = true;
+        _toast.colorGradient = new VertexGradient(top, top, _toast.color, _toast.color);
+        AnimateToast(_toastShownAt);
+    }
+
+    private static float _toastShownAt;
+
+    /// <summary>The summary pops in with an overshoot and fades out at the end.</summary>
+    private static void AnimateToast(float now)
+    {
+        if (_toast == null || !_toast.gameObject.activeSelf) return;
+        var t = now - _toastShownAt;
+        var scale = t < 0.1f ? 0.4f + 0.8f * EaseOutCubic(t / 0.1f) : t < 0.28f ? 1.2f - 0.2f * EaseOutCubic((t - 0.1f) / 0.18f) : 1f;
+        _toast.rectTransform.localScale = new Vector3(scale, scale, 1f);
+        var left = _toastUntil - now;
+        _toast.alpha = left > 0.4f ? 1f : Math.Max(0f, left / 0.4f);
     }
 
     private static void ReadKey()
@@ -1486,6 +1596,7 @@ internal static class GambleShop
         foreach (var pop in Pops)
             if (pop.Root != null) Object.Destroy(pop.Root);
         Pops.Clear();
+        GambleFx.Clear();
         if (_toast != null) _toast.gameObject.SetActive(false);
         if (_lever != null) Object.Destroy(_lever);
         _lever = null;

@@ -106,6 +106,9 @@ internal static class KitSelfTest
         yield return (Func<bool>)(() => GambleShop.CanPull);
         yield return 0.5f;
         var before = GambleShop.PullsLeft;
+        var soundsBefore = GambleSound.Played;
+        var soundFailsBefore = GambleSound.Failed;
+        var fxBefore = GambleFx.Spawned;
         var pulled = lever ? GambleShop.ClickLever() : GambleShop.PressKey();
         if (!Check(pulled, lever ? "lever click starts a pull" : "key press starts a pull")) yield break;
         yield return null;
@@ -115,7 +118,12 @@ internal static class KitSelfTest
         // Watch the whole spin every frame: the real card must stay invisible under its reel and every face part
         // outside the window must be clipped. Shots at 0.4 s, 1.0 s and 2.2 s (left reel landed, others spinning).
         var start = Time.unscaledTime;
-        var shots = new[] { (0.4f, "-spinning-early"), (1.0f, "-spinning-late"), (2.2f, "-first-landed") };
+        // reels land at 2.15 s, 2.95 s and 3.75 s: shots just after each, when the result text and sparkles are up
+        var shots = new[]
+        {
+            (0.4f, "-spinning-early"), (1.0f, "-spinning-late"), (2.3f, "-first-landed"), (2.55f, "-first-landed-b"),
+            (3.15f, "-second-landed"), (3.95f, "-third-landed"),
+        };
         var next = 0;
         GambleShop.Audit = new GambleShop.AuditStats(); // filled every spinning frame after the game's own updates
         while (GambleShop.Spinning && Time.unscaledTime - start < 20f)
@@ -135,6 +143,11 @@ internal static class KitSelfTest
         Check(a.MaxShowing == 0, $"real card hidden under its reel the whole spin (max {a.MaxShowing} card parts showing)");
         Check(a.MaxOutside == 0, $"reel faces stay inside the card the whole spin (max {a.MaxOutside} parts outside)");
         Check(a.MaxCanvases == 0, $"no nested Canvas on the reel faces (max {a.MaxCanvases})");
+        var sounds = GambleSound.Played - soundsBefore;
+        Mark($"sounds started this pull: {sounds}; failed: {GambleSound.Failed - soundFailsBefore}{(GambleSound.LastError.Length > 0 ? " (last error: " + GambleSound.LastError + ")" : "")}; effects: {GambleFx.Spawned - fxBefore} particles");
+        Check(GambleSound.Failed == soundFailsBefore, "every slot sound played (no FMOD errors)");
+        Check(sounds >= 2 + 2 * GambleShop.LastPull.Count, $"lever, ticks, stops and result sounds played ({sounds})");
+        Check(GambleFx.Spawned - fxBefore > 0, "landing effects spawned");
         Check(GambleShop.TextsOnLever() == 0, $"no text on the lever itself ({GambleShop.TextsOnLever()})");
         yield return 0.1f;
         Capture(tag + "-landed");

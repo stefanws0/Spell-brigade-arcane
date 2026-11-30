@@ -42,6 +42,7 @@
     <EmbeddedResource Include="..\..\art\icons\*.png" LogicalName="SpellBrigadeArcane.Icons.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\art\lever\*.png" LogicalName="SpellBrigadeArcane.Icons.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\art\lever3d\*.png" LogicalName="SpellBrigadeArcane.Icons.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\art\sound\*.wav" LogicalName="SpellBrigadeArcane.Sounds.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <Target Name="CheckGamePaths" BeforeTargets="ResolveAssemblyReferences">

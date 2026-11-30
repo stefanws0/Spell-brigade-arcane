@@ -20,6 +20,7 @@ internal static class ModConfig
     public static ConfigEntry<float> BirdYaw { get; private set; } = null!;
 
     public static ConfigEntry<string> GambleKey { get; private set; } = null!;
+    public static ConfigEntry<float> GambleVolume { get; private set; } = null!;
 
     public static ConfigEntry<bool> GambleCaptures { get; private set; } = null!;
 
@@ -57,6 +58,9 @@ internal static class ModConfig
         GambleKey = config.Bind("General", "GambleKey", "G",
             "Gamble (tier 7): this key pulls the slot machine lever on a level-up, besides clicking it. A key " +
             "name from Unity's Input System (G, H, F1, ...); leave empty for clicking only.");
+
+        GambleVolume = config.Bind("General", "GambleVolume", 0.8f,
+            "Gamble (tier 7): volume of the slot machine sounds (lever, reels, results), 0 to 1; 0 = silent.");
 
         GambleCaptures = config.Bind("Debug", "GambleCaptures", false,
             "Test aid: screenshots of the first 3 slot machine pulls each session (at the pull, mid-spin and as each reel " +
