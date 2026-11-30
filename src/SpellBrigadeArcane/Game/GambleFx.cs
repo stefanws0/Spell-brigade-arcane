@@ -226,8 +226,8 @@ internal static class GambleFx
         if (Particles.Count >= MaxParticles || sprite == null) return null; // no square blobs if a sprite failed
         var go = new GameObject("ARC_GambleFx");
         go.transform.SetParent(panel, false);
+        var rect = go.AddComponent<RectTransform>(); // before the LayoutElement, which would add one itself
         go.AddComponent<LayoutElement>().ignoreLayout = true;
-        var rect = go.AddComponent<RectTransform>();
         var panelRect = panel.TryCast<RectTransform>();
         var anchor = panelRect != null ? panelRect.pivot : new Vector2(0.5f, 0.5f);
         rect.anchorMin = anchor;

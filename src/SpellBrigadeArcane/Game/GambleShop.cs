@@ -1639,8 +1639,8 @@ internal static class GambleShop
             var colour = kind == 1 ? new Color(1f, 0.82f, 0.3f) : RarityColors[Math.Clamp(o.Rarity, 0, 3)];
             var root = new GameObject("ARC_GamblePop");
             root.transform.SetParent(panel.transform, false);
+            var rect = root.AddComponent<RectTransform>(); // before the LayoutElement, which would add one itself
             root.AddComponent<LayoutElement>().ignoreLayout = true;
-            var rect = root.AddComponent<RectTransform>();
             rect.anchorMin = panelRect.pivot;
             rect.anchorMax = panelRect.pivot;
             rect.sizeDelta = new Vector2(b.Width, b.Height);
