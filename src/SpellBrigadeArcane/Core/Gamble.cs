@@ -1,12 +1,13 @@
 namespace SpellBrigadeArcane.Core;
 
 using System;
+using System.Collections.Generic;
 
 /// <summary>
-/// Gamble (tier 7, spec 30 Nov): spend a gamble on an offered level-up stat card. A win moves the card one rarity up
-/// (a Legendary's bonus goes ×1.5 instead), a loss one rarity down (a Common turns into a dud worth nothing). Levels 1-5
-/// give 1-5 gambles per mission; the Mastery (Loaded Dice) adds 15% to every win chance. Pure logic; the shop side is
-/// Game/GambleShop.
+/// Gamble (tier 7, spec 30 Nov): a slot machine on the level-up shop. One pull of the lever spends one gamble and spins
+/// every offered stat card like a reel; each card rolls on its own: a win moves it one rarity up (a Legendary's bonus
+/// goes ×1.5 instead), a loss one rarity down (a Common turns into a dud worth nothing). Levels 1-5 give 1-5 pulls per
+/// mission; the Mastery (Loaded Dice) adds 15% to every win chance. Pure logic; the shop side is Game/GambleShop.
 /// </summary>
 public static class Gamble
 {
@@ -60,9 +61,72 @@ public static class Gamble
             : new GambleOutcome(false, rarity - 1, 1f, false);
     }
 
-    /// <summary>Short text for the Gamble button: chance and gambles left, e.g. "Gamble 70% (3)".</summary>
-    public static string ButtonText(int rarity, bool loadedDice, int left) =>
-        FormattableString.Invariant($"Gamble {WinChance(rarity, loadedDice) * 100f:0}% ({left})");
+    /// <summary>Reel cells a card scrolls through before it lands (the last cell is the result).</summary>
+    public const int ReelCells = 14;
+
+    /// <summary>When reel <paramref name="index"/> (0 = leftmost card) stops, in seconds after the pull.</summary>
+    public static float StopTime(int index) => 1.1f + 0.6f * Math.Max(0, index);
+
+    /// <summary>
+    /// How far a reel has scrolled, in cells (0 at the pull, <paramref name="cells"/> - 1 when it lands at
+    /// <paramref name="stopAt"/>): fast at first, easing out into the result like a slot machine reel.
+    /// </summary>
+    public static float ReelPosition(float elapsed, float stopAt, int cells)
+    {
+        if (!(stopAt > 0f) || cells < 2) return Math.Max(0, cells - 1);
+        var u = Math.Clamp(elapsed / stopAt, 0f, 1f);
+        var eased = 1f - (1f - u) * (1f - u) * (1f - u);
+        return eased * (cells - 1);
+    }
+
+    /// <summary>
+    /// The rarities a reel shows on its way to <paramref name="result"/> (last cell): a shuffled run of all four,
+    /// never the result right before the last cell, so the landing is a real change of colour.
+    /// </summary>
+    public static int[] ReelStrip(int start, int result, int cells, Random rng)
+    {
+        cells = Math.Max(2, cells);
+        var strip = new int[cells];
+        strip[0] = Math.Clamp(start, Common, Legendary);
+        for (var i = 1; i < cells - 1; i++)
+        {
+            int r;
+            do r = rng.Next(Common, Legendary + 1);
+            while (r == strip[i - 1] || (i == cells - 2 && r == result));
+            strip[i] = r;
+        }
+
+        strip[cells - 1] = Math.Clamp(result, Common, Legendary);
+        return strip;
+    }
+
+    /// <summary>The headline after a pull, e.g. "2 up, 1 down" or "JACKPOT! 1 up".</summary>
+    public static string Summary(IReadOnlyList<GambleOutcome> outcomes)
+    {
+        var up = 0;
+        var down = 0;
+        var jackpot = false;
+        foreach (var o in outcomes)
+        {
+            if (o.Won) up++;
+            else down++;
+            if (o.Won && o.ValueMultiplier > 1f) jackpot = true;
+        }
+
+        var parts = new List<string>();
+        if (up > 0) parts.Add($"{up} up");
+        if (down > 0) parts.Add($"{down} down");
+        var text = parts.Count == 0 ? "Nothing to gamble" : string.Join(", ", parts);
+        return jackpot ? "JACKPOT! " + text : text;
+    }
+
+    /// <summary>The lever's label: "PULL (3)" plus the key, or "No pulls left".</summary>
+    public static string LeverText(int left, string key) =>
+        left > 0 ? $"PULL ({left}){(key.Length > 0 ? $" [{key}]" : "")}" : "No pulls left";
+
+    /// <summary>A reel cell's caption for the landing: "UP", "DOWN", "x1.5" or "DUD".</summary>
+    public static string LandingText(GambleOutcome o) =>
+        o.Dud ? "DUD" : o.Won ? (o.ValueMultiplier > 1f ? "x1.5" : "UP") : "DOWN";
 }
 
 /// <summary>

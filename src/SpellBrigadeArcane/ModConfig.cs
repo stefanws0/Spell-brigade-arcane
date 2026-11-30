@@ -53,7 +53,7 @@ internal static class ModConfig
             "flies sideways or backwards (try 90, 180 or -90).");
 
         GambleKey = config.Bind("General", "GambleKey", "G",
-            "Gamble (tier 7): this key gambles the highlighted level-up card, besides clicking its Gamble button. A key " +
-            "name from Unity's Input System (G, H, F1, ...); leave empty for the button only.");
+            "Gamble (tier 7): this key pulls the slot machine lever on a level-up, besides clicking it. A key " +
+            "name from Unity's Input System (G, H, F1, ...); leave empty for clicking only.");
     }
 }

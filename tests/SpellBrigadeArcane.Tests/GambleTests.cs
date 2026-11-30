@@ -99,6 +99,80 @@ public class GambleTests
     }
 
     [Fact]
-    public void ButtonText_ShowsChanceAndGamblesLeft() =>
-        Assert.Equal("Gamble 70% (3)", Gamble.ButtonText(Gamble.Common, false, 3));
+    public void Reels_StopLeftToRight()
+    {
+        Assert.True(Gamble.StopTime(0) > 0.5f);
+        Assert.True(Gamble.StopTime(1) > Gamble.StopTime(0));
+        Assert.True(Gamble.StopTime(2) > Gamble.StopTime(1));
+    }
+
+    [Fact]
+    public void ReelPosition_StartsAtZeroAndLandsOnTheLastCell()
+    {
+        Assert.Equal(0f, Gamble.ReelPosition(0f, 2f, 14), 4);
+        Assert.Equal(13f, Gamble.ReelPosition(2f, 2f, 14), 4);
+        Assert.Equal(13f, Gamble.ReelPosition(5f, 2f, 14), 4);
+        var prev = -1f;
+        for (var t = 0f; t <= 2f; t += 0.05f)
+        {
+            var p = Gamble.ReelPosition(t, 2f, 14);
+            Assert.True(p >= prev);
+            prev = p;
+        }
+    }
+
+    [Fact]
+    public void ReelPosition_SlowsDownBeforeLanding()
+    {
+        var early = Gamble.ReelPosition(0.2f, 2f, 14) - Gamble.ReelPosition(0f, 2f, 14);
+        var late = Gamble.ReelPosition(2f, 2f, 14) - Gamble.ReelPosition(1.8f, 2f, 14);
+        Assert.True(early > late * 5);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(2, 1)]
+    [InlineData(3, 3)]
+    public void ReelStrip_StartsAtTheCardAndEndsOnTheResult(int start, int result)
+    {
+        var rng = new Random(7);
+        for (var n = 0; n < 50; n++)
+        {
+            var strip = Gamble.ReelStrip(start, result, 14, rng);
+            Assert.Equal(14, strip.Length);
+            Assert.Equal(start, strip[0]);
+            Assert.Equal(result, strip[^1]);
+            Assert.NotEqual(result, strip[^2]);
+            for (var i = 1; i < strip.Length - 1; i++) Assert.NotEqual(strip[i - 1], strip[i]);
+            Assert.All(strip, r => Assert.InRange(r, Gamble.Common, Gamble.Legendary));
+        }
+    }
+
+    [Fact]
+    public void Summary_CountsUpsAndDowns()
+    {
+        var up = Gamble.Resolve(Gamble.Common, false, 0.0, false);
+        var down = Gamble.Resolve(Gamble.Rare, false, 0.99, false);
+        var jackpot = Gamble.Resolve(Gamble.Legendary, false, 0.0, false);
+        Assert.Equal("2 up, 1 down", Gamble.Summary(new[] { up, down, up }));
+        Assert.Equal("1 down", Gamble.Summary(new[] { down }));
+        Assert.Equal("JACKPOT! 2 up", Gamble.Summary(new[] { jackpot, up }));
+    }
+
+    [Fact]
+    public void LeverText_ShowsPullsLeftAndKey()
+    {
+        Assert.Equal("PULL (3) [G]", Gamble.LeverText(3, "G"));
+        Assert.Equal("PULL (1)", Gamble.LeverText(1, ""));
+        Assert.Equal("No pulls left", Gamble.LeverText(0, "G"));
+    }
+
+    [Fact]
+    public void LandingText_NamesTheResult()
+    {
+        Assert.Equal("UP", Gamble.LandingText(Gamble.Resolve(Gamble.Rare, false, 0.0, false)));
+        Assert.Equal("DOWN", Gamble.LandingText(Gamble.Resolve(Gamble.Rare, false, 0.99, false)));
+        Assert.Equal("x1.5", Gamble.LandingText(Gamble.Resolve(Gamble.Legendary, false, 0.0, false)));
+        Assert.Equal("DUD", Gamble.LandingText(Gamble.Resolve(Gamble.Common, false, 0.99, false)));
+    }
 }

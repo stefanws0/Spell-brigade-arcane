@@ -167,10 +167,10 @@ public static class Catalog
             FormattableString.Invariant($"Each kill makes that summon or turret <b>{TierSeven.PerStack * 100f:0}% bigger and stronger</b>, up to {TierSeven.MaxStacks} times, until it expires."),
             maxLevel, new StatGain(TierSeven.MinionDamageStat, 30f, "Summon & Turret Damage", isGameStat: false)),
         new EnchantmentDef(ArcaneId.Gamble, SeventhTier, false, "Gamble",
-            "Gamble on level-up stat cards: a win moves the card <b>up one rarity</b>, a loss moves it <b>down one</b>. Each level gives 1 more gamble per mission.",
+            "A <b>slot machine</b> on level-ups: pull the lever and every stat card spins, landing <b>one rarity up</b> or <b>one down</b>. Each level gives 1 more pull per mission.",
             "Loaded Dice",
             FormattableString.Invariant($"Every gamble is <b>{Gamble.MasteryBonus * 100f:0}% more likely</b> to win."),
-            maxLevel, new StatGain(Gamble.ChargesStat, Gamble.MaxCharges, "Gambles per Mission", isGameStat: false, isCount: true)),
+            maxLevel, new StatGain(Gamble.ChargesStat, Gamble.MaxCharges, "Pulls per Mission", isGameStat: false, isCount: true)),
     };
 
     public static EnchantmentDef Get(IReadOnlyList<EnchantmentDef> all, ArcaneId id) => all.First(d => d.Id == id);
