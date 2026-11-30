@@ -82,6 +82,9 @@ internal static class KitSelfTest
         Check(MissionBonuses.MinionDamagePercent == 0f && !MissionBonuses.BloodthirstActive,
             FormattableString.Invariant($"locked Minionmancer gives nothing (minion Damage +{MissionBonuses.MinionDamagePercent:0.#}%, Bloodthirst {MissionBonuses.BloodthirstActive})"));
         Check(MissionBonuses.CollectorActive && MissionBonuses.GambleCharges > 0, "Collector and Gamble still work");
+        var pullsBefore = GambleApi.PullsLeft;
+        Check(GambleApi.CanGamble && GambleApi.AddPull("self-test") && GambleApi.PullsLeft == pullsBefore + 1,
+            $"GambleApi.AddPull gives one more pull ({pullsBefore} -> {GambleApi.PullsLeft})");
         if (!Check(GambleShop.LeverAndCards(out var cards, out var lever), "lever and cards found")) yield break;
         Mark(FormattableString.Invariant(
             $"cards x {cards.MinX:0}..{cards.MaxX:0}, y {cards.MinY:0}..{cards.MaxY:0}; lever x {lever.MinX:0}..{lever.MaxX:0}, y {lever.MinY:0}..{lever.MaxY:0}"));

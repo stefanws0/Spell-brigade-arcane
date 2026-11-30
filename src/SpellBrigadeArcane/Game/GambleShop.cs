@@ -356,6 +356,18 @@ internal static class GambleShop
     internal static readonly List<PulledCard> LastPull = new();
     internal static bool Spinning => _spinning || Lingering.Count > 0;
     internal static int PullsLeft => Charges.Left;
+
+    /// <summary>In a mission where the local wizard has Gamble (see <see cref="GambleApi"/>).</summary>
+    internal static bool CanGamble => _missionId != 0 && ChargesThisMission() > 0;
+
+    /// <summary>One more pull this mission, e.g. from the Trinkets mod's Lucky Coin; false outside a Gamble mission.</summary>
+    internal static bool AddPull(string source)
+    {
+        if (!CanGamble) return false;
+        Charges.Refund();
+        ModLog.Info($"GambleShop: +1 pull from {source}; {Charges.Left} pull(s) left.");
+        return true;
+    }
     internal static bool LeverReady => _lever != null && _leverPlaced && _lever.activeSelf;
     /// <summary>When each reel of the last pull stops (s after the pull, tease included); the self-test times its shots by them.</summary>
     internal static readonly List<float> StopTimes = new();
