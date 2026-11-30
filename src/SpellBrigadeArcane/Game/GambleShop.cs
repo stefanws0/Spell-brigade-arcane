@@ -684,7 +684,7 @@ internal static class GambleShop
         else GambleSound.Play("lose", 0.85f);
         if (jackpotPull)
         {
-            if (LeverAndCards(out var row, out _)) GambleFx.Jackpot(panel.transform, row.MinX, row.MaxX, row.MaxY, row.MinY);
+            if (Row(out var row)) GambleFx.Jackpot(panel.transform, row.MinX, row.MaxX, row.MaxY, row.MinY);
             var all = panel.activeImprovementCards;
             for (var i = 0; all != null && i < all.Count; i++)
                 if (all[i] != null) GambleFx.Punch(all[i].transform, true, 0.1f); // the whole row pulses together once
@@ -1478,6 +1478,7 @@ internal static class GambleShop
         _leverButton = button;
         _leverLabel = label;
         _leverPlaced = false;
+        _row = null;
         _leverShownAt = 0f;
         root.SetActive(false); // until PlaceLever has put it beside the cards
         if (Frames.Count > 0)
@@ -1783,12 +1784,35 @@ internal static class GambleShop
         rect.localScale = new Vector3(scale, scale, 1f);
         rect.anchoredPosition = new Vector2(right + LeverGap, (top + bottom) / 2f);
         _leverPlaced = true; // once per shop: the cards grow when hovered, the lever shouldn't follow
+        var left = float.MaxValue;
+        for (var i = 0; i < cards.Count; i++)
+        {
+            var card = cards[i];
+            if (card == null || !card.gameObject.activeInHierarchy) continue;
+            var b = CardBoxIn(panel.transform, card, reference);
+            if (b.Height >= 50f) left = Math.Min(left, b.MinX);
+        }
+
+        _row = new UiBox(left, bottom, right, top);
         if (!_lever.activeSelf) _lever.SetActive(true);
         ModLog.InfoOnce("gamble-lever-placed", FormattableString.Invariant(
             $"GambleShop: lever placed at x {right + LeverGap:0}, y {(top + bottom) / 2f:0} (cards' right edge {right:0}, height {top - bottom:0}), scale {scale:0.00}."));
     }
 
     private const float LeverGap = 36f;
+
+    /// <summary>
+    /// The card row as it stood when the lever was placed (the cards had settled). Used for the summary line and the
+    /// coins: measured at the end of a spin the row includes new cards still flying in from the lower left, which put
+    /// the summary ~560 left and ~400 down, under the HUD.
+    /// </summary>
+    private static UiBox? _row;
+
+    private static bool Row(out UiBox row)
+    {
+        if (_row != null && _row.Value.MaxX > _row.Value.MinX) { row = _row.Value; return true; }
+        return LeverAndCards(out row, out _);
+    }
 
     private static RectTransform Box(Transform parent, string name, Color color, Vector2 size)
     {
@@ -1877,7 +1901,7 @@ internal static class GambleShop
         rect.anchorMax = new Vector2(0.5f, 0.5f);
         rect.pivot = new Vector2(0.5f, 1f);
         rect.sizeDelta = new Vector2(1600f, 90f);
-        _toastHome = LeverAndCards(out var cards, out _) ? new Vector2(cards.CentreX, cards.MinY - 18f) : new Vector2(0f, -300f); // under the level dots
+        _toastHome = Row(out var cards) ? new Vector2(cards.CentreX, cards.MinY - 18f) : new Vector2(0f, -300f); // under the level dots
         PlaceToast(1f);
 
         _toast.color = tone > 0 ? new Color(1f, 0.82f, 0.3f) : tone == 0 ? new Color(0.78f, 0.78f, 0.8f) : new Color(0.93f, 0.4f, 0.36f);
@@ -1989,6 +2013,7 @@ internal static class GambleShop
         Reels.Clear();
         ClearLingering();
         _leverPlaced = false;
+        _row = null;
         _leverShownAt = 0f;
         foreach (var pop in Pops)
             if (pop.Root != null) Object.Destroy(pop.Root);

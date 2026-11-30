@@ -94,18 +94,24 @@ internal static class GambleFx
     /// <summary>Jackpot: gold coins rain over the cards and the shop gives a short shake.</summary>
     public static void Jackpot(Transform panel, float left, float right, float top, float bottom)
     {
-        // big gold coins of a few sizes bursting up from behind the row and raining down in front of all three cards
-        var gold = new Color(1f, 0.8f, 0.25f);
+        // shaded gold coins (rim, inner ring, lit face) in three sizes, bursting up over the whole row and gone within ~1.2 s;
+        // most of them fly at the sides so the card text in the middle stays readable
         var height = Math.Max(200f, top - bottom);
-        for (var i = 0; i < 90; i++)
+        var width = Math.Max(200f, right - left);
+        float[] sizes = { 42f, 58f, 80f };
+        for (var i = 0; i < 64; i++)
         {
-            var x = Lerp(left, right, (float)Rng.NextDouble());
-            var y = Lerp(bottom + height * 0.3f, top + height * 0.15f, (float)Rng.NextDouble());
-            var size = Rng.NextDouble() < 0.25 ? Lerp(170f, 220f, (float)Rng.NextDouble()) : Lerp(100f, 150f, (float)Rng.NextDouble());
-            var p = Spawn(panel, Disc(), new Vector2(x, y),
-                new Vector2(Lerp(-260f, 260f, (float)Rng.NextDouble()), Lerp(500f, 1500f, (float)Rng.NextDouble())), 2600f, 0.3f,
-                Lerp(1.3f, 1.8f, (float)Rng.NextDouble()), size, size, Color.Lerp(gold, Color.white, (float)Rng.NextDouble() * 0.3f), 0f);
-            if (p != null) p.Flip = Lerp(5f, 11f, (float)Rng.NextDouble()); // coins turning over as they fall
+            var side = Rng.NextDouble() < 0.6;
+            var u = side
+                ? (Rng.NextDouble() < 0.5 ? Lerp(-0.05f, 0.22f, (float)Rng.NextDouble()) : Lerp(0.78f, 1.05f, (float)Rng.NextDouble()))
+                : (float)Rng.NextDouble();
+            var x = left + width * u;
+            var y = Lerp(top - height * 0.2f, top + height * 0.05f, (float)Rng.NextDouble());
+            var size = sizes[Rng.Next(sizes.Length)] * Lerp(0.9f, 1.1f, (float)Rng.NextDouble());
+            var p = Spawn(panel, Coin(), new Vector2(x, y),
+                new Vector2(Lerp(-220f, 220f, (float)Rng.NextDouble()), Lerp(300f, 1100f, (float)Rng.NextDouble())), 2800f, 0.2f,
+                Lerp(0.9f, 1.2f, (float)Rng.NextDouble()), size, size, Color.white, Lerp(-90f, 90f, (float)Rng.NextDouble()));
+            if (p != null) p.Flip = Lerp(7f, 14f, (float)Rng.NextDouble()); // coins turning over as they fly
         }
 
         Shake(panel, 0.4f, 10f);
@@ -287,6 +293,52 @@ internal static class GambleFx
         var d = Math.Sqrt(x * x + y * y);
         return (float)Math.Clamp((1.0 - d) * 6.0, 0.0, 1.0) * (float)(0.75 + 0.25 * Math.Clamp(1.0 - d, 0, 1));
     });
+
+    private static Sprite? _coin;
+
+    /// <summary>A gold coin: darker rim, an inner ring, a face lit from the upper left and a small highlight.</summary>
+    private static Sprite? Coin() => _coin ??= MakeShaded("ARC_Coin", 64, (x, y) =>
+    {
+        var d = Math.Sqrt(x * x + y * y);
+        if (d > 1.0) return (0f, 0f);
+        var edge = (float)Math.Clamp((1.0 - d) * 20.0, 0.0, 1.0);
+        var light = (float)Math.Clamp(0.5 - 0.5 * (x - y) * 0.7, 0.0, 1.0); // upper left is brighter
+        float v;
+        if (d > 0.86) v = 0.55f + 0.2f * light;                     // rim
+        else if (d > 0.7 && d < 0.76) v = 0.6f + 0.15f * light;     // inner ring
+        else v = 0.78f + 0.22f * light;                              // face
+        var spot = (float)Math.Exp(-(Math.Pow(x + 0.35, 2) + Math.Pow(y - 0.4, 2)) * 18);
+        return (Math.Min(1.2f, v + spot * 0.5f), edge);
+    }, new Color(1f, 0.78f, 0.22f));
+
+    /// <summary>A coloured sprite: f(x, y) gives (brightness, alpha); brightness above 1 blends toward white.</summary>
+    private static Sprite? MakeShaded(string name, int n, Func<double, double, (float V, float A)> f, Color colour)
+    {
+        try
+        {
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { name = name };
+            for (var y = 0; y < n; y++)
+            for (var x = 0; x < n; x++)
+            {
+                var (v, a) = f((x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1);
+                var c = colour * Math.Min(v, 1f);
+                if (v > 1f) c = Color.Lerp(c, Color.white, (v - 1f) / 0.2f * 0.7f);
+                tex.SetPixel(x, y, new Color(c.r, c.g, c.b, Math.Clamp(a, 0f, 1f)));
+            }
+
+            tex.Apply();
+            Object.DontDestroyOnLoad(tex);
+            var sprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f));
+            sprite.name = name;
+            Object.DontDestroyOnLoad(sprite);
+            return sprite;
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-fx-sprite", $"GambleFx: can't make the {name} sprite ({ex.Message}).");
+            return null;
+        }
+    }
 
     /// <summary>A white sprite whose alpha is <paramref name="alpha"/>(x, y) with x, y in -1..1.</summary>
     private static Sprite? Make(string name, int n, Func<double, double, float> alpha)
