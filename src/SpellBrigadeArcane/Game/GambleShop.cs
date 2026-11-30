@@ -79,10 +79,17 @@ internal static class GambleShop
         public readonly List<Graphic> HiddenGraphics = new();
         public bool Landed;
         public int LastCell = -1;
+        public readonly Dictionary<RectTransform, List<(Graphic G, Color C)>> FaceColours = new();
     }
 
     /// <summary>Landed reels' result faces, kept over the new card until it has finished flying in (or 1.5 s).</summary>
     private static readonly List<(GameObject Overlay, IntPtr Item, float Since)> Lingering = new();
+
+    /// <summary>
+    /// The new cards' parts switched off while their result face still covers them: the game's fly-in (a big badge,
+    /// a second row of level dots) would otherwise show around the face for a few frames.
+    /// </summary>
+    private static readonly Dictionary<IntPtr, List<Graphic>> FlyingIn = new();
 
     private static void UpdateLingering(StorePanel panel, float now)
     {
@@ -101,14 +108,52 @@ internal static class GambleShop
             if (!done) continue;
             if (overlay != null) Object.Destroy(overlay);
             Lingering.RemoveAt(i);
+            ShowFlyingIn(item);
         }
+    }
+
+    /// <summary>LateUpdate: the lingering cards' own parts stay off until their face goes (the card re-enables some).</summary>
+    private static void HideFlyingIn()
+    {
+        if (Lingering.Count == 0) return;
+        var cards = NetworkSingleton<StoreManager>.Instance?.storePanel?.activeImprovementCards;
+        if (cards == null) return;
+        foreach (var (overlay, item, _) in Lingering)
+        {
+            if (overlay == null) continue;
+            for (var c = 0; c < cards.Count; c++)
+            {
+                var card = cards[c];
+                if (card == null || card.storeItem == null || card.storeItem.Pointer != item) continue;
+                if (!FlyingIn.TryGetValue(item, out var off)) FlyingIn[item] = off = new List<Graphic>();
+                foreach (var graphic in card.GetComponentsInChildren<Graphic>(false))
+                {
+                    if (graphic == null || !graphic.enabled || UnderReel(graphic.transform, card.transform)) continue;
+                    graphic.enabled = false;
+                    off.Add(graphic);
+                }
+            }
+        }
+    }
+
+    private static void ShowFlyingIn(IntPtr item)
+    {
+        if (!FlyingIn.TryGetValue(item, out var off)) return;
+        FlyingIn.Remove(item);
+        foreach (var graphic in off)
+            if (graphic != null) graphic.enabled = true;
     }
 
     private static void ClearLingering()
     {
-        foreach (var (overlay, _, _) in Lingering)
+        foreach (var (overlay, item, _) in Lingering)
+        {
             if (overlay != null) Object.Destroy(overlay);
+            ShowFlyingIn(item);
+        }
+
         Lingering.Clear();
+        foreach (var item in new List<IntPtr>(FlyingIn.Keys)) ShowFlyingIn(item);
     }
 
     private const int StartFace = -1;
@@ -175,6 +220,7 @@ internal static class GambleShop
         AnimatePops(now);
         GambleFx.Update();
         AnimateToast(now);
+        WatchToastCards(panel!);
         if (_spinning) Spin(manager!, panel!, now);
         UpdateLingering(panel!, now);
 
@@ -397,7 +443,7 @@ internal static class GambleShop
         foreach (var t in panel.GetComponentsInChildren<Transform>(true))
             if (t != null && (t.name == "ARC_GambleReel" || t.name == "ARC_ReelFace")) count++;
         foreach (var reel in Reels) count += reel.Hidden.Count;
-        count += Lingering.Count;
+        count += Lingering.Count + FlyingIn.Count;
         return count;
     }
 
@@ -427,6 +473,7 @@ internal static class GambleShop
             return;
         }
 
+        HideToast(); // last pull's summary goes as the next one starts
         Reels.Clear();
         Outcomes.Clear();
         LastPull.Clear();
@@ -860,6 +907,15 @@ internal static class GambleShop
     /// </summary>
     internal static void KeepCardsHidden()
     {
+        try
+        {
+            HideFlyingIn();
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-flying-in", $"GambleShop: can't hide a new card under its result face ({ex.Message}).");
+        }
+
         if (!_spinning) return;
         try
         {
@@ -1081,7 +1137,7 @@ internal static class GambleShop
             face.anchoredPosition = new Vector2(reel.FaceHome.x, target - height * reel.ContentCentre.y);
             // The flattened face is turned away, so it darkens: a black veil over it, not transparency (a see-through
             // face shows the selected card's full-size highlight layer under its panel as a flat colour slab).
-            Shade(reel, face).color = new Color(0f, 0f, 0f, 0.7f * (1f - height));
+            Tint(reel, face, 1f - 0.75f * (1f - height));
             if (!face.gameObject.activeSelf) face.gameObject.SetActive(true);
         }
 
@@ -1089,22 +1145,22 @@ internal static class GambleShop
             if (!shown.Contains(pair.Key) && pair.Value != null && pair.Value.gameObject.activeSelf) pair.Value.gameObject.SetActive(false);
     }
 
-    private static Image Shade(Reel reel, RectTransform face)
+    /// <summary>
+    /// Darkens a face by its own parts' colours (alpha untouched): a veil image darkened the face's whole box, so a
+    /// rectangle showed around the card, and transparency shows the highlight layer under the panel.
+    /// </summary>
+    private static void Tint(Reel reel, RectTransform face, float light)
     {
-        var existing = face.Find("ARC_Shade");
-        if (existing != null) return existing.GetComponent<Image>();
-        var go = new GameObject("ARC_Shade");
-        go.transform.SetParent(face, false);
-        var rect = go.AddComponent<RectTransform>();
-        rect.anchorMin = face.pivot; // the face's pivot point, where offsets are the card's own space
-        rect.anchorMax = face.pivot;
-        rect.sizeDelta = new Vector2(reel.ContentWidth, reel.ContentHeight);
-        rect.anchoredPosition = reel.ContentCentre;
-        var image = go.AddComponent<Image>();
-        image.raycastTarget = false;
-        image.color = new Color(0f, 0f, 0f, 0f);
-        go.transform.SetAsLastSibling();
-        return image;
+        if (!reel.FaceColours.TryGetValue(face, out var parts))
+        {
+            parts = new List<(Graphic, Color)>();
+            foreach (var g in face.GetComponentsInChildren<Graphic>(true))
+                if (g != null) parts.Add((g, g.color));
+            reel.FaceColours[face] = parts;
+        }
+
+        foreach (var (g, c) in parts)
+            if (g != null) g.color = new Color(c.r * light, c.g * light, c.b * light, c.a);
     }
 
     /// <summary>Where to take the font from: a card's (its title font), else the panel's.</summary>
@@ -1323,9 +1379,9 @@ internal static class GambleShop
             rect.anchorMin = panelRect.pivot;
             rect.anchorMax = panelRect.pivot;
             rect.sizeDelta = new Vector2(b.Width, b.Height);
-            rect.anchoredPosition = new Vector2(b.CentreX, b.CentreY - b.Height * 0.1f); // the card's empty middle, under its text
+            rect.anchoredPosition = new Vector2(b.CentreX, b.CentreY - b.Height * 0.085f); // the card's empty middle, between its description and rarity
             var text = Gamble.LandingText(o);
-            var size = Math.Max(90f, b.Height * (kind == 1 ? 0.2f : 0.17f));
+            var size = Math.Max(80f, b.Height * (kind == 1 ? 0.155f : 0.13f)); // fits the gap between description and rarity
             var font = FontSource(panel);
 
             // the glow: the same word, thick soft outline in the rarity colour, behind the main word
@@ -1375,7 +1431,7 @@ internal static class GambleShop
             var scale = t < 0.07f ? 0.25f + 1.05f * EaseOutCubic(t / 0.07f) : t < 0.2f ? 1.3f - 0.3f * EaseOutCubic((t - 0.07f) / 0.13f) : 1f;
             var win = pop.Kind <= 1;
             var drift = t < 0.55f ? 0f : EaseInCubic((t - 0.55f) / 0.45f);
-            var y = win ? 150f * drift : -90f * EaseOutCubic(Math.Max(0f, (t - 0.15f) / 0.85f));
+            var y = win ? 150f * drift : -30f * EaseOutCubic(Math.Max(0f, (t - 0.15f) / 0.85f));
             var x = pop.Kind == 3 ? 16f * (float)Math.Sin(t * 60f) * Math.Max(0f, 1f - t * 3f) : 0f; // a dud rattles
             var tilt = win ? 0f : -7f * EaseOutCubic(Math.Min(1f, t / 0.4f));
             if (pop.Kind == 1) scale *= 1f + 0.06f * (float)Math.Sin(t * 28f) * Math.Max(0f, 1f - t); // the jackpot throbs
@@ -1546,6 +1602,7 @@ internal static class GambleShop
         _toast.color = good ? new Color(1f, 0.84f, 0.35f) : new Color(0.95f, 0.55f, 0.45f);
         _toast.text = message;
         _toast.gameObject.SetActive(true);
+        _toastCards = null;
         _toast.transform.SetAsLastSibling();
         _toastUntil = Time.unscaledTime + ToastSeconds;
         _toastShownAt = Time.unscaledTime;
@@ -1556,6 +1613,25 @@ internal static class GambleShop
     }
 
     private static float _toastShownAt;
+    private static HashSet<IntPtr>? _toastCards;
+
+    private static void HideToast()
+    {
+        if (_toast != null) _toast.gameObject.SetActive(false);
+        _toastCards = null;
+    }
+
+    /// <summary>The summary belongs to these cards: once the spin's own swaps are done, other cards (a new shop, a reroll) take it away.</summary>
+    private static void WatchToastCards(StorePanel panel)
+    {
+        if (_toast == null || !_toast.gameObject.activeSelf || _spinning || Lingering.Count > 0) return;
+        var now = new HashSet<IntPtr>();
+        var cards = panel.activeImprovementCards;
+        for (var i = 0; cards != null && i < cards.Count; i++)
+            if (cards[i] != null && cards[i].storeItem != null) now.Add(cards[i].storeItem.Pointer);
+        if (_toastCards == null) _toastCards = now;
+        else if (!_toastCards.SetEquals(now)) HideToast();
+    }
 
     /// <summary>The summary pops in with an overshoot and fades out at the end.</summary>
     private static void AnimateToast(float now)
@@ -1615,7 +1691,7 @@ internal static class GambleShop
             if (pop.Root != null) Object.Destroy(pop.Root);
         Pops.Clear();
         GambleFx.Clear();
-        if (_toast != null) _toast.gameObject.SetActive(false);
+        HideToast();
         if (_lever != null) Object.Destroy(_lever);
         _lever = null;
         _leverButton = null;

@@ -114,6 +114,7 @@ internal static class KitSelfTest
         yield return null;
         Check(GambleShop.Spinning, "reels spinning");
         Check(GambleShop.PullsLeft == before - 1, $"one pull spent ({before} -> {GambleShop.PullsLeft})");
+        Check(GambleShop.LastToast == null, $"last pull's summary gone once the next pull starts ({GambleShop.LastToast ?? "none"})");
         var tag = lever ? "lever" : "key";
         // Watch the whole spin every frame: the real card must stay invisible under its reel and every face part
         // outside the window must be clipped. Shots at 0.4 s, 1.0 s and 2.2 s (left reel landed, others spinning).
