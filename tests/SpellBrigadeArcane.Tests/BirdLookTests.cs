@@ -249,8 +249,28 @@ public class BirdGroundTests
             }
         }
 
-        Assert.True(lowest >= 0.9f - 0.001f, $"the bird got to {lowest:0.00} above the ground");
+        Assert.True(lowest >= BirdBrain.HardClearance - 0.001f, $"the bird got to {lowest:0.00} above the ground");
         Assert.True(picked > 200, $"only {picked} orbs fetched over hills");
+    }
+
+    [Fact]
+    public void RisesOverARockWithoutJumping()
+    {
+        // Flat ground with a 1.2 m rock (a sharp step) on the way to an orb.
+        static float? Rock(float x, float z) => x > 6f && x < 8f && MathF.Abs(z) < 1.5f ? 1.2f : 0f;
+        var bird = new BirdBrain(new Vector3(0f, 0.9f, 0f)) { Ground = Rock, MinClearance = 0.9f };
+        var orbs = new[] { new OrbSpot(1, new Vector3(14f, 0.3f, 0f)) };
+        var biggestJump = 0f;
+        for (var i = 0; i < 60 * 4; i++)
+        {
+            var before = bird.Position.Y;
+            bird.Tick(Dt, new Vector3(-3f, 0f, 0f), orbs);
+            biggestJump = MathF.Max(biggestJump, bird.Position.Y - before);
+            Assert.True(bird.Position.Y - (Rock(bird.Position.X, bird.Position.Z) ?? 0f) >= BirdBrain.HardClearance - 0.001f);
+        }
+
+        // Flying up is fine, a pop isn't: never more than its own climb plus the smooth lift in one frame.
+        Assert.True(biggestJump <= (BirdBrain.Speed + BirdBrain.LiftRate) * Dt + 0.001f, $"jumped {biggestJump:0.000} m in one frame");
     }
 
     [Fact]

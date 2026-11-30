@@ -303,7 +303,7 @@ public sealed class BirdBrain
         var change = System.Math.Clamp(target - Airspeed, -Acceleration * dt, Acceleration * dt);
         Airspeed = System.MathF.Max(MinSpeed, Airspeed + change);
         Position += Heading * Airspeed * dt;
-        KeepOffTheGround();
+        KeepOffTheGround(dt);
 
         var climbing = Heading.Y;
         var speedingUp = (Airspeed - oldSpeed) / (Acceleration * dt);
@@ -313,32 +313,49 @@ public sealed class BirdBrain
         Effort = System.Math.Clamp(effort, 0f, 1f);
     }
 
+    /// <summary>How fast (m/s) the bird is lifted back up when it dips below its clearance: a smooth rise, never a jump.</summary>
+    public const float LiftRate = 7f;
+
+    /// <summary>The bird never goes closer to the ground than this, however sudden the rise (a rock edge).</summary>
+    public const float HardClearance = 0.25f;
+
     /// <summary>
-    /// Never lets the bird go into the ground: it pulls up when the ground ahead rises above its flight line, and if it
-    /// still ends up below the minimum clearance it is lifted to it and levels out.
+    /// Keeps the bird off the ground without jumps: it looks ahead along its path (several points, so a rock is seen early)
+    /// and pulls its nose up in time; if it still dips below its clearance it rises back smoothly at <see cref="LiftRate"/>,
+    /// and only the last <see cref="HardClearance"/> is a hard floor.
     /// </summary>
-    private void KeepOffTheGround()
+    private void KeepOffTheGround(float dt)
     {
         if (Ground == null) return;
         var here = GroundAt(Position.X, Position.Z);
         if (here == null) return;
-        var ahead = Position + Flat(Heading) * (Airspeed * LookAhead);
-        var aheadGround = GroundAt(ahead.X, ahead.Z) ?? here.Value;
+        var flatDir = Flat(Heading);
+        var reach = Airspeed * LookAhead;
+        var aheadGround = here.Value;
+        foreach (var share in new[] { 0.35f, 0.7f, 1f, 1.5f })
+        {
+            var at = Position + flatDir * (reach * share);
+            var g = GroundAt(at.X, at.Z);
+            if (g is float v && v > aheadGround) aheadGround = v;
+        }
+
+        GroundAt(Position.X, Position.Z); // keep "last ground seen" for where the bird is, not the look-ahead points
         var floorAhead = aheadGround + MinClearance;
-        var climbNeeded = floorAhead - (Position.Y + Heading.Y * Airspeed * LookAhead);
+        var climbNeeded = floorAhead - (Position.Y + Heading.Y * reach);
         if (climbNeeded > 0f)
         {
             // Steer the nose up enough to clear the rise in time (within the pitch limit).
-            var flat = Flat(Heading);
-            var flatLength = System.MathF.Max(flat.Length(), 0.05f);
-            var wantedY = Heading.Y + climbNeeded / System.MathF.Max(Airspeed * LookAhead, 0.1f);
-            Heading = Vector3.Normalize(LimitPitch(new Vector3(flat.X, wantedY * flatLength / System.MathF.Max(flatLength, 0.05f), flat.Z)));
+            var flatLength = System.MathF.Max(flatDir.Length(), 0.05f);
+            var wantedY = Heading.Y + climbNeeded / System.MathF.Max(reach, 0.1f);
+            Heading = Vector3.Normalize(LimitPitch(new Vector3(flatDir.X, wantedY * flatLength / System.MathF.Max(flatLength, 0.05f), flatDir.Z)));
         }
 
         var floor = here.Value + MinClearance;
         if (Position.Y < floor)
         {
-            Position = new Vector3(Position.X, floor, Position.Z);
+            var hardFloor = here.Value + System.MathF.Min(HardClearance, MinClearance);
+            var y = System.MathF.Max(System.MathF.Min(floor, Position.Y + LiftRate * dt), hardFloor);
+            Position = new Vector3(Position.X, y, Position.Z);
             if (Heading.Y < 0f) Heading = Vector3.Normalize(Flat(Heading) + new Vector3(0f, 0.001f, 0f));
         }
     }
