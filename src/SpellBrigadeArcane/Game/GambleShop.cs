@@ -1858,7 +1858,9 @@ internal static class GambleShop
         var panelRect = panel.transform.TryCast<RectTransform>();
         if (_toast == null)
         {
-            var text = Text(FontSource(panel), panel.transform, "", 64f, Color.white);
+            // On the lever (our own object, placed reliably), not the shop panel: something in the panel moved the
+            // line ~560 left and ~400 down every frame, even with ignoreLayout. It is put in place by world position.
+            var text = Text(FontSource(panel), _lever != null ? _lever.transform : panel.transform, "", 64f, Color.white);
             text.gameObject.name = "ARC_GambleToast";
             // the shop panel lays out its children when cards change: without this the line was pushed under the HUD
             text.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
@@ -1871,13 +1873,12 @@ internal static class GambleShop
         }
 
         var rect = _toast.rectTransform;
-        var pivot = panelRect != null ? panelRect.pivot : new Vector2(0.5f, 0.5f);
-        rect.anchorMin = pivot;
-        rect.anchorMax = pivot;
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
         rect.pivot = new Vector2(0.5f, 1f);
         rect.sizeDelta = new Vector2(1600f, 90f);
         _toastHome = LeverAndCards(out var cards, out _) ? new Vector2(cards.CentreX, cards.MinY - 18f) : new Vector2(0f, -300f); // under the level dots
-        rect.anchoredPosition = _toastHome;
+        PlaceToast(1f);
 
         _toast.color = tone > 0 ? new Color(1f, 0.82f, 0.3f) : tone == 0 ? new Color(0.78f, 0.78f, 0.8f) : new Color(0.93f, 0.4f, 0.36f);
         _toast.text = message.ToUpperInvariant().Replace("X1.5", "x1.5");
@@ -1893,7 +1894,20 @@ internal static class GambleShop
     }
 
     private static float _toastShownAt;
-    private static Vector2 _toastHome;
+    private static Vector2 _toastHome; // in the shop panel's space
+
+    /// <summary>Puts the summary at <see cref="_toastHome"/> (panel space) at <paramref name="scale"/>, whatever its parent's scale.</summary>
+    private static void PlaceToast(float scale)
+    {
+        var panel = NetworkSingleton<StoreManager>.Instance?.storePanel;
+        if (_toast == null || panel == null) return;
+        var t = _toast.rectTransform;
+        t.position = panel.transform.TransformPoint(new Vector3(_toastHome.x, _toastHome.y, 0f));
+        var parentScale = t.parent != null ? t.parent.lossyScale.x : 1f;
+        var panelScale = panel.transform.lossyScale.x;
+        var k = parentScale > 1e-5f ? scale * panelScale / parentScale : scale; // sized as if it sat on the panel
+        t.localScale = new Vector3(k, k, 1f);
+    }
 
     /// <summary>The summary line's box in the panel's space (null when it isn't up); the self-test checks it.</summary>
     internal static UiBox? ToastBox()
@@ -1928,8 +1942,7 @@ internal static class GambleShop
         if (_toast == null || !_toast.gameObject.activeSelf) return;
         var t = now - _toastShownAt;
         var scale = t < 0.1f ? 0.4f + 0.8f * EaseOutCubic(t / 0.1f) : t < 0.28f ? 1.2f - 0.2f * EaseOutCubic((t - 0.1f) / 0.18f) : 1f;
-        _toast.rectTransform.localScale = new Vector3(scale, scale, 1f);
-        _toast.rectTransform.anchoredPosition = _toastHome; // held in place every frame (a layout pass may move it)
+        PlaceToast(scale);
         var left = _toastUntil - now;
         _toast.alpha = left > 0.4f ? 1f : Math.Max(0f, left / 0.4f);
     }
