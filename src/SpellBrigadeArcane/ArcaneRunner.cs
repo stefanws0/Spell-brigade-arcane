@@ -14,6 +14,9 @@ public class ArcaneRunner : MonoBehaviour
     {
     }
 
+    /// <summary>The injected runner (for coroutines).</summary>
+    internal static ArcaneRunner? Instance { get; set; }
+
     public void Update()
     {
         var now = Time.unscaledTime;

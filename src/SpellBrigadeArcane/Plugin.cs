@@ -22,7 +22,7 @@ public class Plugin : BasePlugin
         ModLog.Step("Load: config");
         ModConfig.Init(Config);
         ModLog.Step("Load: registering ArcaneRunner");
-        AddComponent<ArcaneRunner>();
+        ArcaneRunner.Instance = AddComponent<ArcaneRunner>();
         ModLog.Step("Load: done");
         ModLog.Info($"{Name} {Version} loaded. Scan: {(ModConfig.Scan.Value ? "ON" : "off")}.");
     }

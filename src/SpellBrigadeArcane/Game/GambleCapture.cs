@@ -1,9 +1,12 @@
 namespace SpellBrigadeArcane.Game;
 
 using System;
+using System.Collections;
 using System.IO;
 using BepInEx;
+using BepInEx.Unity.IL2CPP.Utils.Collections;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 /// <summary>
 /// [Debug] GambleCaptures: screenshots of the first few slot machine pulls each session (at the pull, mid-spin, and as
@@ -12,7 +15,7 @@ using UnityEngine;
 internal static class GambleCapture
 {
     private const int MaxPulls = 3;
-    private static readonly float[] DuringAt = { 0.6f, 1.6f };
+    private static readonly float[] DuringAt = { 0.5f, 1.4f, 2.4f };
 
     private static int _pulls;
     private static bool _active;
@@ -38,19 +41,35 @@ internal static class GambleCapture
 
     public static void Shot(string tag)
     {
-        if (!_active) return;
+        if (!_active || ArcaneRunner.Instance == null) return;
+        var dir = Path.Combine(Paths.BepInExRootPath, "ArcaneCaptures");
+        var file = Path.Combine(dir, $"gamble_{_stamp}_{_pulls}_{tag}.png");
+        ArcaneRunner.Instance.StartCoroutine(Capture(dir, file).WrapToIl2Cpp());
+    }
+
+    /// <summary>
+    /// The whole screen, UI included, read at the end of the frame into a texture and written as PNG. (The game's
+    /// ScreenCapture.CaptureScreenshot(path) can't be called through this interop: its string argument fails.)
+    /// </summary>
+    private static IEnumerator Capture(string dir, string file)
+    {
+        yield return new WaitForEndOfFrame();
+        Texture2D? tex = null;
         try
         {
-            var dir = Path.Combine(Paths.BepInExRootPath, "ArcaneCaptures");
             Directory.CreateDirectory(dir);
-            var file = Path.Combine(dir, $"gamble_{_stamp}_{_pulls}_{tag}.png");
-            ScreenCapture.CaptureScreenshot(file);
+            tex = ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(file, ImageConversion.EncodeToPNG(tex));
             ModLog.Info($"GambleCapture: {file}");
         }
         catch (Exception ex)
         {
             ModLog.WarnOnce("gamble-capture", $"GambleCapture: can't save a screenshot ({ex.Message}).");
             _active = false;
+        }
+        finally
+        {
+            if (tex != null) Object.Destroy(tex);
         }
     }
 }

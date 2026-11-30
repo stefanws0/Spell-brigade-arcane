@@ -70,6 +70,7 @@ internal static class GambleShop
         public int[] Strip = Array.Empty<int>();
         public readonly Dictionary<int, RectTransform> Faces = new(); // StartFace, ResultFace, or a rarity 0-3
         public float CellHeight;
+        public Vector2 FaceHome;
         public bool Landed;
     }
 
@@ -136,7 +137,7 @@ internal static class GambleShop
         if (_leverButton != null) _leverButton.interactable = canPull;
         if (_leverLabel != null)
         {
-            var text = Gamble.LeverText(Charges.Left, _keyName).Replace(" (", "\n(").Replace(") [", ")\n[");
+            var text = Gamble.LeverText(Charges.Left, _keyName).Replace(") [", ")\n[");
             if (_leverLabel.text != text) _leverLabel.text = text;
         }
 
@@ -245,6 +246,7 @@ internal static class GambleShop
         foreach (var reel in Reels)
         {
             if (reel.Landed) continue;
+            HideTooltips(reel.Card);
             PlaceFaces(reel, Gamble.ReelPosition(elapsed, reel.StopAt, Gamble.ReelCells));
 
             if (elapsed < reel.StopAt + 0.15f)
@@ -268,6 +270,18 @@ internal static class GambleShop
         Toast(summary, good);
         ModLog.Info($"GambleShop: {summary}; {Charges.Left} pull(s) left.");
         Reels.Clear();
+    }
+
+    private static void HideTooltips(StoreCard card)
+    {
+        try
+        {
+            if (card != null && card.HasTooltips()) card.HideTooltips();
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-tooltips", $"GambleShop: can't hide a card's tooltips ({ex.Message}).");
+        }
     }
 
     /// <summary>The card a gamble turns <paramref name="item"/> into, or null when the game has no such card.</summary>
@@ -351,48 +365,76 @@ internal static class GambleShop
     /// The reel over a card: a masked window the size of the card in which copies of the game's own card scroll down,
     /// one copy per face: the card as it was (first cell), the card at each rarity (the cells in between) and the card it
     /// lands on (last cell). Only the two cells in the window are shown, so a strip of any length needs at most 6 copies.
+    /// Each copy is a snapshot of the real card: the real card is set up with the face's item through the game's own
+    /// Setup (the path the game itself uses), copied, and set back to its own item, all within this frame.
     /// </summary>
     private static void BuildReel(StoreManager manager, Reel reel, int startRarity)
     {
         ModLog.StepOnce("gamble-reel", "GambleShop: first reel");
         var cardRect = reel.Card.transform.TryCast<RectTransform>();
         var size = cardRect != null && cardRect.rect.height > 10f ? cardRect.rect.size : new Vector2(300f, 440f);
+        var pivot = cardRect != null ? cardRect.pivot : new Vector2(0.5f, 0.5f);
 
         var overlay = new GameObject("ARC_GambleReel");
         overlay.transform.SetParent(reel.Card.transform, false);
         var rect = overlay.AddComponent<RectTransform>();
         rect.anchorMin = Vector2.zero;
         rect.anchorMax = Vector2.one;
-        rect.offsetMin = new Vector2(-6f, -6f);
-        rect.offsetMax = new Vector2(6f, 6f);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.offsetMin = new Vector2(-ReelPad, -ReelPad);
+        rect.offsetMax = new Vector2(ReelPad, ReelPad);
         var back = overlay.AddComponent<Image>();
-        back.color = new Color(0.06f, 0.03f, 0.1f, 1f);
+        back.color = new Color(0.05f, 0.02f, 0.08f, 0.94f);
+        back.raycastTarget = true; // the spinning card can't be clicked through the reel
         overlay.AddComponent<RectMask2D>();
         reel.Overlay = overlay;
-        reel.CellHeight = size.y + 12f;
+        reel.CellHeight = size.y + 2f * ReelPad;
+        // The window's centre is the card's centre; a face with the card's pivot sits on the card at this position.
+        reel.FaceHome = new Vector2((pivot.x - 0.5f) * size.x, (pivot.y - 0.5f) * size.y);
         reel.Strip = Gamble.ReelStrip(Math.Max(0, startRarity), reel.Outcome.Rarity, Gamble.ReelCells, Rng);
 
         var item = reel.Old.TryCast<ImprovementItem>()!;
-        AddFace(reel, StartFace, reel.Old, size);
-        AddFace(reel, ResultFace, reel.Next, size);
-        for (var r = Gamble.Common; r <= Gamble.Legendary; r++)
+        try
         {
-            var atRarity = FindRarity(manager, item, (RarityType)r);
-            if (atRarity != null) AddFace(reel, r, atRarity, size);
+            AddFace(reel, StartFace, reel.Old, size, pivot);
+            AddFace(reel, ResultFace, reel.Next, size, pivot);
+            for (var r = Gamble.Common; r <= Gamble.Legendary; r++)
+            {
+                var atRarity = FindRarity(manager, item, (RarityType)r);
+                if (atRarity != null) AddFace(reel, r, atRarity, size, pivot);
+            }
+        }
+        finally
+        {
+            SetUpCard(reel.Card, reel.Old); // the real card shows its own item again
         }
 
         PlaceFaces(reel, 0f);
     }
 
-    /// <summary>
-    /// A still copy of the card showing <paramref name="item"/>: the card is cloned while inactive (so none of its game
-    /// code wakes up), set up through the game's own Setup with the original's services, then stripped of everything
-    /// but its visuals.
-    /// </summary>
-    private static void AddFace(Reel reel, int key, StoreItem item, Vector2 size)
+    private const float ReelPad = 6f;
+
+    /// <summary>The game's own Setup on a card in the shop; false (logged once) when it throws.</summary>
+    private static bool SetUpCard(StoreCard card, StoreItem item)
     {
+        try
+        {
+            card.Setup(item, card.orderIndex, card.SpellInformationProvider);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-card-setup", $"GambleShop: the card's Setup failed ({ex.GetType().Name}: {ex.Message}); a reel may show the old card.");
+            return false;
+        }
+    }
+
+    /// <summary>A still copy of the card showing <paramref name="item"/> (see <see cref="BuildReel"/>).</summary>
+    private static void AddFace(Reel reel, int key, StoreItem item, Vector2 size, Vector2 pivot)
+    {
+        SetUpCard(reel.Card, item);
         var holder = new GameObject("ARC_FaceHolder");
-        holder.SetActive(false);
+        holder.SetActive(false); // the copy is made inactive, so none of its game code wakes up
         holder.transform.SetParent(reel.Overlay!.transform, false);
         holder.AddComponent<RectTransform>();
         var copy = Object.Instantiate(reel.Card.gameObject, holder.transform);
@@ -404,36 +446,16 @@ internal static class GambleShop
             if (child.name.StartsWith("ARC_", StringComparison.Ordinal)) Object.DestroyImmediate(child.gameObject);
         }
 
-        try
-        {
-            var card = copy.GetComponent<StoreCard>();
-            if (card != null)
-            {
-                card.SpellInformationProvider = reel.Card.SpellInformationProvider;
-                card.LocalPlayer = reel.Card.LocalPlayer;
-                card.banManager = reel.Card.banManager;
-                card.pinManager = reel.Card.pinManager;
-                card.storeManager = reel.Card.storeManager;
-                var spellCard = card.TryCast<SpellImprovementCard>();
-                var spellOriginal = reel.Card.TryCast<SpellImprovementCard>();
-                if (spellCard != null && spellOriginal != null) spellCard.gameplayPlayerManager = spellOriginal.gameplayPlayerManager;
-                card.Setup(item, reel.Card.orderIndex, reel.Card.SpellInformationProvider);
-            }
-        }
-        catch (Exception ex)
-        {
-            ModLog.WarnOnce("gamble-face-setup", $"GambleShop: a reel card's Setup failed ({ex.GetType().Name}: {ex.Message}); it may show the old texts.");
-        }
-
         StripToVisuals(copy);
         var rect = copy.transform.TryCast<RectTransform>()!;
         rect.anchorMin = new Vector2(0.5f, 0.5f);
         rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.pivot = pivot;
         rect.sizeDelta = size;
         rect.localScale = Vector3.one;
         rect.localRotation = Quaternion.identity;
         copy.transform.SetParent(reel.Overlay!.transform, false);
+        rect.anchoredPosition = reel.FaceHome;
         Object.Destroy(holder);
         copy.SetActive(false);
         reel.Faces[key] = rect;
@@ -454,9 +476,14 @@ internal static class GambleShop
             if (behaviour.TryCast<LayoutGroup>() != null || behaviour.TryCast<LayoutElement>() != null) continue;
             if (behaviour.TryCast<ContentSizeFitter>() != null || behaviour.TryCast<BaseMeshEffect>() != null) continue;
             if (behaviour.TryCast<Mask>() != null || behaviour.TryCast<RectMask2D>() != null) continue;
-            if (behaviour.TryCast<UnityEngine.Localization.Components.LocalizeStringEvent>() != null) continue; // fills in the texts
-            Object.DestroyImmediate(behaviour);
+            Object.DestroyImmediate(behaviour); // incl. the localisation events: the copy keeps the texts it was made with
         }
+
+        // The card's tooltips (stat explanations next to it) stay off on the copies.
+        foreach (var tips in copy.GetComponentsInChildren<StoreCardTooltipsPanel>(true))
+            if (tips != null) tips.gameObject.SetActive(false);
+        foreach (var t in copy.GetComponentsInChildren<Transform>(true))
+            if (t != null && t != copy.transform && t.name.IndexOf("tooltip", StringComparison.OrdinalIgnoreCase) >= 0) t.gameObject.SetActive(false);
 
         foreach (var animator in copy.GetComponentsInChildren<Animator>(true)) Object.DestroyImmediate(animator);
         foreach (var group in copy.GetComponentsInChildren<CanvasGroup>(true))
@@ -480,7 +507,7 @@ internal static class GambleShop
             if (!reel.Faces.TryGetValue(key, out var face) || face == null || shown.Contains(key)) continue;
             shown.Add(key);
             // Cell n sits n cells above the window and the reel scrolls down: offset = (n - pos) cells.
-            face.anchoredPosition = new Vector2(0f, (cell - pos) * reel.CellHeight);
+            face.anchoredPosition = reel.FaceHome + new Vector2(0f, (cell - pos) * reel.CellHeight);
             if (!face.gameObject.activeSelf) face.gameObject.SetActive(true);
         }
 
@@ -507,9 +534,9 @@ internal static class GambleShop
     }
 
     /// <summary>
-    /// The lever, right of the cards: a tall cabinet (the game's reroll-button art when it has one) with a slot for the
-    /// arm, a chrome arm with a red ball that drops on a pull, and PULL / pulls left / key underneath. The whole cabinet
-    /// is the button.
+    /// The lever, right of the cards: a painted cabinet (gold frame, wine panel, a slot for the arm) with a steel arm and
+    /// a red ball that is pulled toward the player and down on a pull, and PULL / pulls left / key on its plaque. The
+    /// whole cabinet is the button. Art: art/lever (built into the mod); plain boxes if it can't be loaded.
     /// </summary>
     private static void BuildLever(StorePanel panel)
     {
@@ -523,72 +550,97 @@ internal static class GambleShop
         rect.anchoredPosition = new Vector2(-40f, -20f);
         rect.sizeDelta = new Vector2(LeverWidth, LeverHeight);
 
+        var baseArt = IconSprites.Named("lever_base.png");
         var cabinet = root.AddComponent<Image>();
-        var art = panel.rerollButton != null ? panel.rerollButton.GetComponentInChildren<Image>(true) : null;
-        if (art != null && art.sprite != null)
+        if (baseArt != null)
         {
-            cabinet.sprite = art.sprite;
-            cabinet.type = art.type;
-            cabinet.color = new Color(1f, 0.78f, 0.35f, 1f);
+            cabinet.sprite = baseArt;
+            cabinet.preserveAspect = true;
         }
         else
         {
-            cabinet.color = new Color(0.55f, 0.1f, 0.14f, 1f);
-            root.AddComponent<Outline>().effectColor = new Color(1f, 0.78f, 0.3f);
+            cabinet.color = new Color(0.44f, 0.19f, 0.31f, 1f);
+            root.AddComponent<Outline>().effectColor = new Color(0.94f, 0.82f, 0.31f);
         }
 
         var button = root.AddComponent<Button>();
         button.targetGraphic = cabinet;
         var colors = button.colors;
-        colors.disabledColor = new Color(0.5f, 0.45f, 0.45f, 0.85f);
+        colors.highlightedColor = new Color(1f, 0.95f, 0.85f, 1f);
+        colors.disabledColor = new Color(0.55f, 0.5f, 0.55f, 1f);
         button.colors = colors;
         var handler = DelegateSupport.ConvertDelegate<UnityAction>(new Action(Pull))!;
         Handlers.Add(handler);
         button.onClick.AddListener(handler);
 
-        // The arm's track, then the arm (a chrome bar hanging from the ball) and the ball.
-        var track = Box(root.transform, "ARC_LeverTrack", new Color(0.08f, 0.04f, 0.06f, 1f), new Vector2(26f, LeverTravel + 40f));
-        track.anchoredPosition = new Vector2(0f, LeverTop - LeverTravel / 2f);
-        var arm = Box(root.transform, "ARC_LeverArm", new Color(0.82f, 0.84f, 0.88f, 1f), new Vector2(14f, 40f));
-        var ball = Box(root.transform, "ARC_LeverBall", new Color(0.92f, 0.12f, 0.12f, 1f), new Vector2(LeverBall, LeverBall));
-        var circle = Circle();
-        if (circle != null) ball.GetComponent<Image>().sprite = circle;
+        // Positions below are in the art's pixels (200 x 470, origin top left), turned into the cabinet's local space.
+        var rod = ArtImage(root.transform, "ARC_LeverRod", IconSprites.Named("lever_rod.png"), new Vector2(40f, LeverRod),
+            new Color(0.75f, 0.77f, 0.82f), new Vector2(0.5f, 0f));
+        rod.anchoredPosition = Art(HubX, HubY);
+        var hub = ArtImage(root.transform, "ARC_LeverHub", IconSprites.Named("lever_hub.png"), new Vector2(80f, 80f),
+            new Color(0.94f, 0.82f, 0.31f), new Vector2(0.5f, 0.5f));
+        hub.anchoredPosition = Art(HubX, HubY);
+        var ball = ArtImage(root.transform, "ARC_LeverBall", IconSprites.Named("lever_ball.png") ?? Circle(), new Vector2(96f, 96f),
+            new Color(0.8f, 0.15f, 0.15f), new Vector2(0.5f, 0.5f));
 
-        var label = Text(panel, root.transform, "PULL", 34f, new Color(1f, 0.88f, 0.45f));
-        label.rectTransform.anchorMin = new Vector2(0f, 0f);
-        label.rectTransform.anchorMax = new Vector2(1f, 0.34f);
-        label.enableWordWrapping = true;
-        label.outlineWidth = 0.25f;
+        var label = Text(panel, root.transform, "PULL", 28f, new Color(1f, 0.88f, 0.45f));
+        label.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+        label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+        label.rectTransform.sizeDelta = new Vector2(124f, 80f);
+        label.rectTransform.anchoredPosition = Art(98f, 376f);
+        label.enableWordWrapping = false;
+        label.enableAutoSizing = true;
+        label.fontSizeMin = 16f;
+        label.fontSizeMax = 28f;
+        label.outlineWidth = 0.2f;
         label.outlineColor = new Color32(40, 10, 10, 255);
 
         _lever = root;
         _leverButton = button;
         _leverLabel = label;
-        _leverArm = arm;
+        _leverArm = rod;
         _leverBall = ball;
         AnimateLever(99f);
     }
 
     private const float LeverWidth = 200f;
     private const float LeverHeight = 470f;
-    private const float LeverTop = 150f;
-    private const float LeverTravel = 170f;
-    private const float LeverBall = 74f;
+    private const float HubX = 98f;
+    private const float HubY = 262f;
+    private const float LeverRod = 220f;
+    private const float LeverReach = 210f; // hub to ball centre with the arm up
+    private const float LeverDown = -0.12f; // the arm's height when pulled all the way (below the hub)
 
     private static RectTransform? _leverArm;
     private static RectTransform? _leverBall;
 
-    /// <summary>The ball drops in 0.25 s on a pull and springs back over the next 0.5 s.</summary>
+    /// <summary>A point of the 200 x 470 art in the cabinet's local space (centre pivot).</summary>
+    private static Vector2 Art(float x, float y) => new(x - LeverWidth / 2f, LeverHeight / 2f - y);
+
+    /// <summary>
+    /// The arm tips toward the player and down in 0.25 s on a pull and springs back over the next 0.5 s: seen from the
+    /// front the rod shortens past the hub to just below it, and the ball grows a little as it comes closest.
+    /// </summary>
     private static void AnimateLever(float sincePull)
     {
         if (_leverBall == null || _leverArm == null) return;
-        var down = sincePull < 0.25f ? sincePull / 0.25f : sincePull < 0.75f ? 1f - (sincePull - 0.25f) / 0.5f : 0f;
-        down = Math.Clamp(down, 0f, 1f);
-        var y = LeverTop - LeverTravel * down;
-        _leverBall.anchoredPosition = new Vector2(0f, y + 20f);
-        var length = Math.Max(20f, y - (LeverTop - LeverTravel) + 30f);
-        _leverArm.sizeDelta = new Vector2(14f, length);
-        _leverArm.anchoredPosition = new Vector2(0f, y + 20f - length / 2f);
+        var t = sincePull < 0.25f ? sincePull / 0.25f : sincePull < 0.75f ? 1f - (sincePull - 0.25f) / 0.5f : 0f;
+        t = Math.Clamp(t, 0f, 1f);
+        var eased = t * t * (3f - 2f * t);
+        var height = 1f + (LeverDown - 1f) * eased; // 1 = up, LeverDown = pulled
+        _leverArm.localScale = new Vector3(1f, Math.Abs(height) < 0.02f ? 0.02f : height, 1f);
+        var hub = Art(HubX, HubY);
+        _leverBall.anchoredPosition = hub + new Vector2(0f, height * LeverReach);
+        var near = 1f + 0.22f * (1f - Math.Min(1f, Math.Abs(height)));
+        _leverBall.localScale = new Vector3(near, near, 1f);
+    }
+
+    private static RectTransform ArtImage(Transform parent, string name, Sprite? sprite, Vector2 size, Color fallback, Vector2 pivot)
+    {
+        var rect = Box(parent, name, sprite != null ? Color.white : fallback, size);
+        rect.pivot = pivot;
+        if (sprite != null) rect.GetComponent<Image>().sprite = sprite;
+        return rect;
     }
 
     private static RectTransform Box(Transform parent, string name, Color color, Vector2 size)
