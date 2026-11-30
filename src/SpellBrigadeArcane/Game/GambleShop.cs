@@ -381,9 +381,9 @@ internal static class GambleShop
         // What the card shows (frame, the badge on top, ...) in its own space: a spell card's own rect can be empty, so
         // the window is the bounds of everything visible on it.
         var bounds = UiBounds.Of(reel.Card.transform, reel.Card.transform);
-        var window = new Vector2(bounds.size.x, bounds.size.y);
+        var window = new Vector2(bounds.Width, bounds.Height);
         if (window.y < 50f) window = size.y > 50f ? size : new Vector2(300f, 440f);
-        var centre = new Vector2(bounds.center.x, bounds.center.y);
+        var centre = new Vector2(bounds.CentreX, bounds.CentreY);
 
         var overlay = new GameObject("ARC_GambleReel");
         overlay.transform.SetParent(reel.Card.transform, false);
@@ -724,8 +724,8 @@ internal static class GambleShop
             var rect = root.AddComponent<RectTransform>();
             rect.anchorMin = panelRect.pivot;
             rect.anchorMax = panelRect.pivot;
-            rect.sizeDelta = new Vector2(b.size.x, b.size.y);
-            rect.anchoredPosition = new Vector2(b.center.x, b.center.y);
+            rect.sizeDelta = new Vector2(b.Width, b.Height);
+            rect.anchoredPosition = new Vector2(b.CentreX, b.CentreY);
             var flash = root.AddComponent<Image>();
             var colour = RarityColors[Math.Clamp(reel.Outcome.Rarity, 0, 3)];
             flash.color = new Color(colour.r, colour.g, colour.b, 0.55f);
@@ -734,7 +734,7 @@ internal static class GambleShop
                 reel.Outcome.Won ? new Color(1f, 0.86f, 0.35f) : new Color(0.95f, 0.5f, 0.42f));
             label.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            label.rectTransform.sizeDelta = new Vector2(b.size.x, 90f);
+            label.rectTransform.sizeDelta = new Vector2(b.Width, 90f);
             label.outlineWidth = 0.25f;
             label.outlineColor = new Color32(20, 8, 24, 255);
             Pops.Add(new Pop { Root = root, Rect = label.rectTransform, Label = label, Flash = flash, Start = Time.unscaledTime });
@@ -805,11 +805,11 @@ internal static class GambleShop
             var card = cards[i];
             if (card == null || !card.gameObject.activeInHierarchy) continue;
             var b = UiBounds.Of(panel.transform, card.transform);
-            if (b.size.y < 50f) continue;
+            if (b.Height < 50f) continue;
             found = true;
-            right = Math.Max(right, b.max.x);
-            top = Math.Max(top, b.max.y);
-            bottom = Math.Min(bottom, b.min.y);
+            right = Math.Max(right, b.MaxX);
+            top = Math.Max(top, b.MaxY);
+            bottom = Math.Min(bottom, b.MinY);
         }
 
         if (!found) return;

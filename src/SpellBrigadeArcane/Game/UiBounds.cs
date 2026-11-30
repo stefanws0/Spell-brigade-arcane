@@ -9,30 +9,32 @@ using UnityEngine;
 /// </summary>
 internal static class UiBounds
 {
-    public static Bounds Of(Transform space, Transform root)
+    public static UiBox Of(Transform space, Transform root)
     {
         var any = false;
-        var min = new Vector2(float.MaxValue, float.MaxValue);
-        var max = new Vector2(float.MinValue, float.MinValue);
+        float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
         foreach (var rect in root.GetComponentsInChildren<RectTransform>(false))
         {
             if (rect == null || IsOurs(rect.transform, root)) continue;
             var r = rect.rect;
-            if (r.width <= 0.5f || r.height <= 0.5f) continue;
+            float w = r.width, h = r.height; // (only width/height: the build may strip other Rect members)
+            if (w <= 0.5f || h <= 0.5f) continue;
+            var pivot = rect.pivot;
+            var x0 = -pivot.x * w;
+            var y0 = -pivot.y * h;
             for (var i = 0; i < 4; i++)
             {
-                var corner = new Vector3(i % 2 == 0 ? r.xMin : r.xMax, i < 2 ? r.yMin : r.yMax, 0f);
+                var corner = new Vector3(i % 2 == 0 ? x0 : x0 + w, i < 2 ? y0 : y0 + h, 0f);
                 var p = space.InverseTransformPoint(rect.transform.TransformPoint(corner));
-                min = Vector2.Min(min, new Vector2(p.x, p.y));
-                max = Vector2.Max(max, new Vector2(p.x, p.y));
+                minX = System.Math.Min(minX, p.x);
+                minY = System.Math.Min(minY, p.y);
+                maxX = System.Math.Max(maxX, p.x);
+                maxY = System.Math.Max(maxY, p.y);
                 any = true;
             }
         }
 
-        if (!any) return new Bounds(Vector3.zero, Vector3.zero);
-        var centre = (min + max) / 2f;
-        var size = max - min;
-        return new Bounds(new Vector3(centre.x, centre.y, 0f), new Vector3(size.x, size.y, 0f));
+        return any ? new UiBox(minX, minY, maxX, maxY) : default;
     }
 
     private static bool IsOurs(Transform t, Transform root)
@@ -41,4 +43,25 @@ internal static class UiBounds
             if (x.name.StartsWith("ARC_", System.StringComparison.Ordinal)) return true;
         return false;
     }
+}
+
+/// <summary>A plain box (no Unity struct methods, which this game build may strip).</summary>
+internal readonly struct UiBox
+{
+    public UiBox(float minX, float minY, float maxX, float maxY)
+    {
+        MinX = minX;
+        MinY = minY;
+        MaxX = maxX;
+        MaxY = maxY;
+    }
+
+    public float MinX { get; }
+    public float MinY { get; }
+    public float MaxX { get; }
+    public float MaxY { get; }
+    public float Width => MaxX - MinX;
+    public float Height => MaxY - MinY;
+    public float CentreX => (MinX + MaxX) / 2f;
+    public float CentreY => (MinY + MaxY) / 2f;
 }
