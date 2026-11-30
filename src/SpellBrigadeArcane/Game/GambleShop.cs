@@ -159,6 +159,14 @@ internal static class GambleShop
                 var pivot = rect != null ? rect.pivot : new Vector2(0.5f, 0.5f);
                 var label = Text(FontSource(panel), card.transform, "DUD: NO BONUS", Math.Max(28f, b.Height * 0.045f), new Color(0.72f, 0.7f, 0.68f));
                 label.gameObject.name = "ARC_DudTag";
+                foreach (var t in card.GetComponentsInChildren<TMP_Text>(false))
+                {
+                    // the "+0%" line is struck through and dimmed: it's what the dud gives, not a broken number
+                    if (t == null || t == label || UnderReel(t.transform, card.transform) || t.text == null) continue;
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(t.text, "(?<![\\d.,])0(?![\\d.,])")) continue;
+                    t.fontStyle |= FontStyles.Strikethrough;
+                    t.alpha = 0.55f;
+                }
                 label.outlineWidth = 0.2f;
                 label.outlineColor = new Color32(18, 12, 20, 255);
                 var r = label.rectTransform;
@@ -647,6 +655,7 @@ internal static class GambleShop
                 // The new card plays the game's fly-in when it is added; the result face stays over its place (on
                 // the panel, since the old card goes) until the new card has landed, so the card never blinks out.
                 reel.Overlay.transform.SetParent(panel.transform, true);
+                if (reel.Overlay.GetComponent<LayoutElement>() == null) reel.Overlay.AddComponent<LayoutElement>().ignoreLayout = true;
                 reel.Overlay.transform.SetAsLastSibling();
                 Lingering.Add((reel.Overlay, reel.Next.Pointer, now));
                 reel.Overlay = null;
@@ -675,7 +684,10 @@ internal static class GambleShop
         else GambleSound.Play("lose", 0.85f);
         if (jackpotPull)
         {
-            if (LeverAndCards(out var row, out _)) GambleFx.Jackpot(panel.transform, row.MinX, row.MaxX, row.MaxY);
+            if (LeverAndCards(out var row, out _)) GambleFx.Jackpot(panel.transform, row.MinX, row.MaxX, row.MaxY, row.MinY);
+            var all = panel.activeImprovementCards;
+            for (var i = 0; all != null && i < all.Count; i++)
+                if (all[i] != null) GambleFx.Punch(all[i].transform, true, 0.1f); // the whole row pulses together once
             if (_toast != null) GambleFx.Punch(_toast.transform, true, 0.35f);
         }
         ModLog.Info($"GambleShop: {summary}; {Charges.Left} pull(s) left.");
@@ -803,10 +815,24 @@ internal static class GambleShop
     /// <summary>The card a gamble turns <paramref name="item"/> into, or null when the game has no such card.</summary>
     private static StoreItem? Outcome(StoreManager manager, ImprovementItem item, GambleOutcome outcome)
     {
-        if (outcome.Dud) return Copy(item, item.Rarity, 0f);
-        if (outcome.ValueMultiplier > 1f) return Copy(item, item.Rarity, item.Value * outcome.ValueMultiplier);
-        return FindRarity(manager, item, (RarityType)outcome.Rarity);
+        var source = Source(item);
+        StoreItem? next;
+        if (outcome.Dud) next = Copy(item, item.Rarity, 0f);
+        else if (outcome.ValueMultiplier > 1f) next = Copy(item, item.Rarity, item.Value * outcome.ValueMultiplier);
+        else return FindRarity(manager, source, (RarityType)outcome.Rarity);
+        if (next != null) Sources[next.Pointer] = source;
+        return next;
     }
+
+    /// <summary>Our copies (duds, x1.5) and the game card each was made from.</summary>
+    private static readonly Dictionary<IntPtr, ImprovementItem> Sources = new();
+
+    /// <summary>
+    /// The game's own card behind <paramref name="item"/>: the rarity lookup must start from it, since a copy with a 0
+    /// bonus can match another card (a dud Quickstep Surge reel once showed Blazing Dash).
+    /// </summary>
+    private static ImprovementItem Source(ImprovementItem item) =>
+        Sources.TryGetValue(item.Pointer, out var source) ? source : item;
 
     /// <summary>The game's own card for the same stat (and spell) at <paramref name="rarity"/>.</summary>
     private static StoreItem? FindRarity(StoreManager manager, ImprovementItem item, RarityType rarity)
@@ -942,7 +968,7 @@ internal static class GambleShop
             AddFace(reel, ResultFace, reel.Next, size, pivot);
             for (var r = Gamble.Common; r <= Gamble.Legendary; r++)
             {
-                var atRarity = FindRarity(manager, item, (RarityType)r);
+                var atRarity = FindRarity(manager, Source(item), (RarityType)r);
                 if (atRarity != null) AddFace(reel, r, atRarity, size, pivot);
             }
         }
@@ -1193,6 +1219,7 @@ internal static class GambleShop
         }
 
         StripToVisuals(copy);
+        if (key != StartFace) FixValue(copy, reel.Old, item);
         if (key == StartFace && ModConfig.GambleCaptures.Value && _dumps < 3)
         {
             _dumps++; // [Debug] GambleCaptures: what a reel copy is made of (found the highlight layer behind the flat colour)
@@ -1213,6 +1240,38 @@ internal static class GambleShop
     }
 
     private static int _dumps;
+
+    /// <summary>
+    /// The card's value text updates a frame after its Setup, so a face copied in the same frame still shows the old
+    /// card's number (the result face said "0%" until the real card landed): put the face's own number in.
+    /// </summary>
+    private static void FixValue(GameObject face, StoreItem oldItem, StoreItem faceItem)
+    {
+        try
+        {
+            var o = oldItem.TryCast<ImprovementItem>();
+            var f = faceItem.TryCast<ImprovementItem>();
+            if (o == null || f == null || Math.Abs(o.Value - f.Value) < 1e-6f) return;
+            foreach (var text in face.GetComponentsInChildren<TMP_Text>(true))
+            {
+                if (text == null || string.IsNullOrEmpty(text.text)) continue;
+                foreach (var scale in new[] { 1f, 100f })
+                {
+                    var from = Number(o.Value * scale);
+                    var pattern = "(?<![\\d.,])" + System.Text.RegularExpressions.Regex.Escape(from) + "(?![\\d])";
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(text.text, pattern)) continue;
+                    text.text = System.Text.RegularExpressions.Regex.Replace(text.text, pattern, Number(f.Value * scale));
+                    break;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-face-value", $"GambleShop: can't put the right number on a reel face ({ex.Message}).");
+        }
+    }
+
+    private static string Number(float v) => Math.Round(v, 2).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>[diagnostic] Every drawn part of a card: why do some reel copies show a flat rarity colour?</summary>
     private static void DumpGraphics(GameObject root, string what)
@@ -1522,12 +1581,21 @@ internal static class GambleShop
     /// <summary>While pulls are left and nothing spins, a glint runs over the lever ball every few seconds.</summary>
     private static void AnimateLeverGlint(float now)
     {
+        // no pulls left: the cabinet dims; the last pull glints warmer and more often
+        if (_leverImage != null)
+        {
+            var dim = Charges.Left <= 0 && !_spinning;
+            var want = dim ? new Color(0.5f, 0.5f, 0.52f, 1f) : Color.white;
+            if (_leverImage.color != want) _leverImage.color = want;
+        }
+
         if (_spinning || !_leverPlaced || Charges.Left <= 0 || now < _nextGlint) return;
-        _nextGlint = now + 2.6f;
+        var last = Charges.Left == 1;
+        _nextGlint = now + (last ? 1.4f : 2.6f);
         var panel = NetworkSingleton<StoreManager>.Instance?.storePanel;
         if (panel == null || !LeverAndCards(out _, out var lever) || lever.Height < 10f) return;
         var ball = new Vector2(lever.CentreX - lever.Width * 0.06f, lever.MaxY - lever.Height * 0.19f);
-        GambleFx.Glint(panel.transform, ball, lever.Width * 0.32f);
+        GambleFx.Glint(panel.transform, ball, lever.Width * (last ? 0.42f : 0.32f), last ? new Color(1f, 0.62f, 0.25f, 0.95f) : new Color(1f, 0.96f, 0.8f, 0.95f));
     }
 
     private static RectTransform ArtImage(Transform parent, string name, Sprite? sprite, Vector2 size, Color fallback, Vector2 pivot)
@@ -1571,6 +1639,7 @@ internal static class GambleShop
             var colour = kind == 1 ? new Color(1f, 0.82f, 0.3f) : RarityColors[Math.Clamp(o.Rarity, 0, 3)];
             var root = new GameObject("ARC_GamblePop");
             root.transform.SetParent(panel.transform, false);
+            root.AddComponent<LayoutElement>().ignoreLayout = true;
             var rect = root.AddComponent<RectTransform>();
             rect.anchorMin = panelRect.pivot;
             rect.anchorMax = panelRect.pivot;
@@ -1791,6 +1860,8 @@ internal static class GambleShop
         {
             var text = Text(FontSource(panel), panel.transform, "", 64f, Color.white);
             text.gameObject.name = "ARC_GambleToast";
+            // the shop panel lays out its children when cards change: without this the line was pushed under the HUD
+            text.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
             text.enableWordWrapping = false;
             text.fontStyle = FontStyles.Bold;
             text.characterSpacing = 4f;
@@ -1805,8 +1876,8 @@ internal static class GambleShop
         rect.anchorMax = pivot;
         rect.pivot = new Vector2(0.5f, 1f);
         rect.sizeDelta = new Vector2(1600f, 90f);
-        if (LeverAndCards(out var cards, out _)) rect.anchoredPosition = new Vector2(cards.CentreX, cards.MinY - 18f); // under the cards' level dots
-        else rect.anchoredPosition = new Vector2(0f, -300f);
+        _toastHome = LeverAndCards(out var cards, out _) ? new Vector2(cards.CentreX, cards.MinY - 18f) : new Vector2(0f, -300f); // under the level dots
+        rect.anchoredPosition = _toastHome;
 
         _toast.color = tone > 0 ? new Color(1f, 0.82f, 0.3f) : tone == 0 ? new Color(0.78f, 0.78f, 0.8f) : new Color(0.93f, 0.4f, 0.36f);
         _toast.text = message.ToUpperInvariant().Replace("X1.5", "x1.5");
@@ -1822,6 +1893,15 @@ internal static class GambleShop
     }
 
     private static float _toastShownAt;
+    private static Vector2 _toastHome;
+
+    /// <summary>The summary line's box in the panel's space (null when it isn't up); the self-test checks it.</summary>
+    internal static UiBox? ToastBox()
+    {
+        var panel = NetworkSingleton<StoreManager>.Instance?.storePanel;
+        if (_toast == null || panel == null || !_toast.gameObject.activeInHierarchy) return null;
+        return RectIn(panel.transform, _toast.rectTransform);
+    }
     private static HashSet<IntPtr>? _toastCards;
 
     private static void HideToast()
@@ -1849,6 +1929,7 @@ internal static class GambleShop
         var t = now - _toastShownAt;
         var scale = t < 0.1f ? 0.4f + 0.8f * EaseOutCubic(t / 0.1f) : t < 0.28f ? 1.2f - 0.2f * EaseOutCubic((t - 0.1f) / 0.18f) : 1f;
         _toast.rectTransform.localScale = new Vector3(scale, scale, 1f);
+        _toast.rectTransform.anchoredPosition = _toastHome; // held in place every frame (a layout pass may move it)
         var left = _toastUntil - now;
         _toast.alpha = left > 0.4f ? 1f : Math.Max(0f, left / 0.4f);
     }

@@ -86,22 +86,25 @@ internal static class GambleFx
     }
 
     /// <summary>A short sparkle on the lever ball when pulls are left, so the eye finds it.</summary>
-    public static void Glint(Transform panel, Vector2 at, float size)
+    public static void Glint(Transform panel, Vector2 at, float size, Color colour)
     {
-        Spawn(panel, Star(), at, Vector2.zero, 0f, 0f, 0.45f, size * 0.2f, size, new Color(1f, 0.96f, 0.8f, 0.95f), 160f);
+        Spawn(panel, Star(), at, Vector2.zero, 0f, 0f, 0.45f, size * 0.2f, size, colour, 160f);
     }
 
     /// <summary>Jackpot: gold coins rain over the cards and the shop gives a short shake.</summary>
-    public static void Jackpot(Transform panel, float left, float right, float top)
+    public static void Jackpot(Transform panel, float left, float right, float top, float bottom)
     {
+        // big gold coins of a few sizes bursting up from behind the row and raining down in front of all three cards
         var gold = new Color(1f, 0.8f, 0.25f);
-        for (var i = 0; i < 70; i++)
+        var height = Math.Max(200f, top - bottom);
+        for (var i = 0; i < 90; i++)
         {
             var x = Lerp(left, right, (float)Rng.NextDouble());
-            var p = Spawn(panel, Disc(), new Vector2(x, top + Lerp(40f, 600f, (float)Rng.NextDouble())),
-                new Vector2(Lerp(-120f, 120f, (float)Rng.NextDouble()), Lerp(-200f, 100f, (float)Rng.NextDouble())), 1500f, 0.4f,
-                Lerp(1.4f, 2.1f, (float)Rng.NextDouble()), Lerp(34f, 52f, (float)Rng.NextDouble()), 0f,
-                Color.Lerp(gold, Color.white, (float)Rng.NextDouble() * 0.3f), 0f);
+            var y = Lerp(bottom + height * 0.3f, top + height * 0.15f, (float)Rng.NextDouble());
+            var size = Rng.NextDouble() < 0.25 ? Lerp(170f, 220f, (float)Rng.NextDouble()) : Lerp(100f, 150f, (float)Rng.NextDouble());
+            var p = Spawn(panel, Disc(), new Vector2(x, y),
+                new Vector2(Lerp(-260f, 260f, (float)Rng.NextDouble()), Lerp(500f, 1500f, (float)Rng.NextDouble())), 2600f, 0.3f,
+                Lerp(1.3f, 1.8f, (float)Rng.NextDouble()), size, size, Color.Lerp(gold, Color.white, (float)Rng.NextDouble() * 0.3f), 0f);
             if (p != null) p.Flip = Lerp(5f, 11f, (float)Rng.NextDouble()); // coins turning over as they fall
         }
 
@@ -223,6 +226,7 @@ internal static class GambleFx
         if (Particles.Count >= MaxParticles || sprite == null) return null; // no square blobs if a sprite failed
         var go = new GameObject("ARC_GambleFx");
         go.transform.SetParent(panel, false);
+        go.AddComponent<LayoutElement>().ignoreLayout = true;
         var rect = go.AddComponent<RectTransform>();
         var panelRect = panel.TryCast<RectTransform>();
         var anchor = panelRect != null ? panelRect.pivot : new Vector2(0.5f, 0.5f);
