@@ -15,14 +15,18 @@ internal static class IconSprites
     private const string ResourcePrefix = "SpellBrigadeArcane.Icons.";
     private static readonly Dictionary<string, Sprite?> Cache = new();
 
-    public static Sprite? Icon(ArcaneId id) => Get(id.ToString().ToLowerInvariant() + ".png");
+    /// <summary>
+    /// The enchantment's own icon, or null when it has none built in yet (the seventh tier's masteries still use the
+    /// game's placeholder icon until their art is drawn). Optional, so a missing one is logged as info, not a warning.
+    /// </summary>
+    public static Sprite? Icon(ArcaneId id) => Get(id.ToString().ToLowerInvariant() + ".png", optional: true);
 
-    public static Sprite? Glow(ArcaneId id) => Get(id.ToString().ToLowerInvariant() + "_glow.png");
+    public static Sprite? Glow(ArcaneId id) => Get(id.ToString().ToLowerInvariant() + "_glow.png", optional: true);
 
-    /// <summary>Any built-in PNG from art/icons by file name, e.g. "belt_slot.png".</summary>
-    public static Sprite? Named(string file) => Get(file);
+    /// <summary>Any built-in PNG from art/icons by file name, e.g. "belt_slot.png". Missing is a warning.</summary>
+    public static Sprite? Named(string file) => Get(file, optional: false);
 
-    private static Sprite? Get(string file)
+    private static Sprite? Get(string file, bool optional)
     {
         if (Cache.TryGetValue(file, out var cached) && cached != null) return cached;
         Sprite? sprite = null;
@@ -32,7 +36,8 @@ internal static class IconSprites
             using var stream = typeof(IconSprites).Assembly.GetManifestResourceStream(ResourcePrefix + file);
             if (stream == null)
             {
-                ModLog.WarnOnce("icon-missing-" + file, $"IconSprites: {file} is not built in");
+                if (optional) ModLog.InfoOnce("icon-missing-" + file, $"IconSprites: no own {file} yet, keeping the game's icon");
+                else ModLog.WarnOnce("icon-missing-" + file, $"IconSprites: {file} is not built in");
             }
             else
             {
