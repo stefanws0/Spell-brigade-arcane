@@ -62,10 +62,10 @@ public static class Gamble
     }
 
     /// <summary>Reel cells a card scrolls through before it lands (the last cell is the result).</summary>
-    public const int ReelCells = 14;
+    public const int ReelCells = 18;
 
     /// <summary>When reel <paramref name="index"/> (0 = leftmost card) stops, in seconds after the pull.</summary>
-    public static float StopTime(int index) => 1.1f + 0.6f * Math.Max(0, index);
+    public static float StopTime(int index) => 2.0f + 0.8f * Math.Max(0, index);
 
     /// <summary>
     /// How far a reel has scrolled, in cells (0 at the pull, <paramref name="cells"/> - 1 when it lands at
