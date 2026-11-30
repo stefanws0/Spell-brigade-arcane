@@ -72,6 +72,8 @@ internal static class GambleShop
         public float CellHeight;
         public Vector2 FaceHome;
         public RectTransform? Window;
+        public readonly List<(CanvasGroup Group, float Alpha, bool Added)> Hidden = new();
+        public readonly List<Graphic> HiddenGraphics = new();
         public bool Landed;
     }
 
@@ -289,6 +291,8 @@ internal static class GambleShop
         {
             if (reel.Landed) continue;
             HideTooltips(reel.Card);
+            foreach (var hidden in reel.Hidden)
+                if (hidden.Group != null && hidden.Group.alpha != 0f) hidden.Group.alpha = 0f; // the card's own animations may fade it back in
             PlaceFaces(reel, Gamble.ReelPosition(elapsed, reel.StopAt, Gamble.ReelCells));
 
             if (elapsed < reel.StopAt + 0.15f)
@@ -300,6 +304,7 @@ internal static class GambleShop
             reel.Landed = true;
             GambleCapture.Shot("landed" + Reels.IndexOf(reel));
             LandingPop(panel, reel);
+            ShowCard(reel);
             if (reel.Overlay != null) Object.Destroy(reel.Overlay);
             reel.Overlay = null;
             if (panel.isOpen && !panel.HasChosenCard) Swap(manager, panel, reel.Old, reel.Next);
@@ -433,9 +438,17 @@ internal static class GambleShop
         rect.sizeDelta = window + new Vector2(2f * ReelPad, 2f * ReelPad);
         rect.anchoredPosition = centre;
         var back = overlay.AddComponent<Image>();
-        back.color = new Color(0.04f, 0.02f, 0.06f, 1f);
-        back.raycastTarget = true; // the spinning card can't be clicked through the reel
-        overlay.AddComponent<RectMask2D>();
+        back.color = new Color(0f, 0f, 0f, 0f); // invisible: only catches clicks so the spinning card can't be picked
+        back.raycastTarget = true;
+        var mask = overlay.AddComponent<RectMask2D>();
+        try
+        {
+            mask.softness = new Vector2Int(0, (int)(window.y * 0.12f)); // the cards fade in and out at the window's edges
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-softness", $"GambleShop: no soft reel edges ({ex.Message}).");
+        }
         reel.Overlay = overlay;
         reel.CellHeight = window.y + 2f * ReelPad;
         // A face is a copy of the card, so its own origin must sit where the card's is: the window's centre is at
@@ -460,10 +473,58 @@ internal static class GambleShop
             SetUpCard(reel.Card, reel.Old); // the real card shows its own item again
         }
 
+        HideCard(reel); // after the copies are made: the real card steps aside while they spin in its place
+
         PlaceFaces(reel, 0f);
     }
 
     private const float ReelPad = 6f;
+
+    /// <summary>Makes the real card invisible (each of its own children faded out), keeping the reel on it visible.</summary>
+    private static void HideCard(Reel reel)
+    {
+        try
+        {
+            var t = reel.Card.transform;
+            for (var i = 0; i < t.childCount; i++)
+            {
+                var child = t.GetChild(i);
+                if (child.name.StartsWith("ARC_", StringComparison.Ordinal)) continue;
+                var group = child.GetComponent<CanvasGroup>();
+                var added = group == null;
+                if (added) group = child.gameObject.AddComponent<CanvasGroup>();
+                reel.Hidden.Add((group!, group!.alpha, added));
+                group.alpha = 0f;
+            }
+
+            var own = reel.Card.GetComponent<Graphic>();
+            if (own != null && own.enabled)
+            {
+                own.enabled = false;
+                reel.HiddenGraphics.Add(own);
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-hide", $"GambleShop: can't hide the card under its reel ({ex.Message}).");
+        }
+    }
+
+    private static void ShowCard(Reel reel)
+    {
+        foreach (var (group, alpha, added) in reel.Hidden)
+        {
+            if (group == null) continue;
+            if (added) Object.Destroy(group);
+            else group.alpha = alpha;
+        }
+
+        reel.Hidden.Clear();
+        foreach (var graphic in reel.HiddenGraphics)
+            if (graphic != null) graphic.enabled = true;
+        reel.HiddenGraphics.Clear();
+        if (reel.Card != null && reel.Card.button != null) reel.Card.button.interactable = true;
+    }
 
     /// <summary>The game's own Setup on a card in the shop; false (logged once) when it throws.</summary>
     private static bool SetUpCard(StoreCard card, StoreItem item)
@@ -642,6 +703,9 @@ internal static class GambleShop
         _lever = root;
         _leverButton = button;
         _leverLabel = label;
+        _leverPlaced = false;
+        _leverShownAt = 0f;
+        root.SetActive(false); // until PlaceLever has put it beside the cards
         if (Frames.Count > 0)
         {
             // The 3D lever (Stefan's Meshy model, rendered as frames of the pull): the whole lever is the cabinet image.
@@ -765,15 +829,12 @@ internal static class GambleShop
             rect.anchorMax = panelRect.pivot;
             rect.sizeDelta = new Vector2(b.Width, b.Height);
             rect.anchoredPosition = new Vector2(b.CentreX, b.CentreY);
-            var flash = root.AddComponent<Image>();
+            Image? flash = null;
             var colour = RarityColors[Math.Clamp(reel.Outcome.Rarity, 0, 3)];
-            flash.color = new Color(colour.r, colour.g, colour.b, 0.55f);
-            flash.raycastTarget = false;
-            var label = Text(panel, root.transform, Gamble.LandingText(reel.Outcome), 64f,
-                reel.Outcome.Won ? new Color(1f, 0.86f, 0.35f) : new Color(0.95f, 0.5f, 0.42f));
+            var label = Text(panel, root.transform, Gamble.LandingText(reel.Outcome), Math.Max(80f, b.Height * 0.16f), colour);
             label.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            label.rectTransform.sizeDelta = new Vector2(b.Width, 90f);
+            label.rectTransform.sizeDelta = new Vector2(b.Width * 1.4f, b.Height * 0.25f);
             label.outlineWidth = 0.25f;
             label.outlineColor = new Color32(20, 8, 24, 255);
             Pops.Add(new Pop { Root = root, Rect = label.rectTransform, Label = label, Flash = flash, Start = Time.unscaledTime });
@@ -830,11 +891,23 @@ internal static class GambleShop
         }
     }
 
+    private static bool _leverPlaced;
+    private static float _leverShownAt;
+
     private static void PlaceLeverNow(StorePanel panel)
     {
-        if (_lever == null) return;
+        if (_lever == null || _leverPlaced) return;
         var cards = panel.activeImprovementCards;
-        if (cards == null || cards.Count == 0) return;
+        var now = Time.unscaledTime;
+        if (_leverShownAt <= 0f) _leverShownAt = now + 3f; // shown where it is after 3 s if the cards never settle
+        var settled = cards != null && cards.Count > 0;
+        for (var i = 0; settled && i < cards!.Count; i++)
+            if (cards[i] == null || !cards[i].HasSpawnAnimationFinished) settled = false;
+        if (!settled)
+        {
+            if (now >= _leverShownAt && !_lever.activeSelf) _lever.SetActive(true);
+            return;
+        }
         var found = false;
         var right = float.MinValue;
         var top = float.MinValue;
@@ -851,12 +924,19 @@ internal static class GambleShop
             bottom = Math.Min(bottom, b.MinY);
         }
 
-        if (!found) return;
+        if (!found)
+        {
+            if (now >= _leverShownAt && !_lever.activeSelf) _lever.SetActive(true);
+            return;
+        }
+
         var rect = _lever.transform.TryCast<RectTransform>();
         if (rect == null) return;
         var scale = Math.Clamp((top - bottom) * 0.8f / LeverHeight, 0.3f, 3f);
         rect.localScale = new Vector3(scale, scale, 1f);
         rect.anchoredPosition = new Vector2(right + LeverGap, (top + bottom) / 2f);
+        _leverPlaced = true; // once per shop: the cards grow when hovered, the lever shouldn't follow
+        if (!_lever.activeSelf) _lever.SetActive(true);
         ModLog.InfoOnce("gamble-lever-placed", FormattableString.Invariant(
             $"GambleShop: lever placed at x {right + LeverGap:0}, y {(top + bottom) / 2f:0} (cards' right edge {right:0}, height {top - bottom:0}), scale {scale:0.00}."));
     }
@@ -975,8 +1055,14 @@ internal static class GambleShop
         _wasOpen = false;
         _spinning = false;
         foreach (var reel in Reels)
+        {
+            ShowCard(reel);
             if (reel.Overlay != null) Object.Destroy(reel.Overlay);
+        }
+
         Reels.Clear();
+        _leverPlaced = false;
+        _leverShownAt = 0f;
         foreach (var pop in Pops)
             if (pop.Root != null) Object.Destroy(pop.Root);
         Pops.Clear();

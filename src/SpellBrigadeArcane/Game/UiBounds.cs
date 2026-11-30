@@ -5,7 +5,7 @@ using UnityEngine;
 /// <summary>
 /// The box around everything visible under a UI object, in another object's local space. The game build strips
 /// Unity's RectTransformUtility.CalculateRelativeRectTransformBounds ("Method unstripping failed"), so this does the
-/// same from each active RectTransform's rect and TransformPoint. The mod's own ARC_ objects are left out.
+/// same from each active RectTransform's rect and TransformPoint. Only drawn images and texts count; the mod's own ARC_ objects and tooltips are left out.
 /// </summary>
 internal static class UiBounds
 {
@@ -16,6 +16,9 @@ internal static class UiBounds
         foreach (var rect in root.GetComponentsInChildren<RectTransform>(false))
         {
             if (rect == null || IsOurs(rect.transform, root)) continue;
+            // only what is drawn: an enabled, visible image or text (layout boxes and hidden panels can be far bigger)
+            var graphic = rect.GetComponent<UnityEngine.UI.Graphic>();
+            if (graphic == null || !graphic.enabled || graphic.color.a < 0.05f) continue;
             var r = rect.rect;
             float w = r.width, h = r.height; // (only width/height: the build may strip other Rect members)
             if (w <= 0.5f || h <= 0.5f) continue;
@@ -40,7 +43,8 @@ internal static class UiBounds
     private static bool IsOurs(Transform t, Transform root)
     {
         for (var x = t; x != null && x != root; x = x.parent)
-            if (x.name.StartsWith("ARC_", System.StringComparison.Ordinal)) return true;
+            if (x.name.StartsWith("ARC_", System.StringComparison.Ordinal) ||
+                x.name.IndexOf("tooltip", System.StringComparison.OrdinalIgnoreCase) >= 0) return true;
         return false;
     }
 }
