@@ -21,7 +21,8 @@ internal static class GambleFx
         public RectTransform Rect = null!;
         public Image Image = null!;
         public Vector2 Pos, Vel;
-        public float Gravity, Drag, Born, Life, Spin, Size0, Size1, Alpha0, Flip;
+        public float Gravity, Drag, Born, Life, Spin, Size0, Size1, Alpha0, Flip, FrameRate, FramePhase;
+        public Sprite[]? Frames; // a pre-rendered spin (the Meshy coin), played instead of squashing the sprite
         public Color Color;
     }
 
@@ -99,6 +100,7 @@ internal static class GambleFx
         var height = Math.Max(200f, top - bottom);
         var width = Math.Max(200f, right - left);
         float[] sizes = { 42f, 58f, 80f };
+        var spin = CoinSpin(); // Stefan's Meshy coin; the drawn coin if it's missing
         for (var i = 0; i < 64; i++)
         {
             var side = Rng.NextDouble() < 0.75;
@@ -108,10 +110,19 @@ internal static class GambleFx
             var x = left + width * u;
             var y = Lerp(top - height * 0.2f, top + height * 0.05f, (float)Rng.NextDouble());
             var size = sizes[Rng.Next(sizes.Length)] * Lerp(0.9f, 1.1f, (float)Rng.NextDouble());
-            var p = Spawn(panel, Coin(), new Vector2(x, y),
+            if (spin != null) size *= 1.1f; // the rendered frames have a little margin
+            var p = Spawn(panel, spin != null ? spin[0] : Coin(), new Vector2(x, y),
                 new Vector2(Lerp(-220f, 220f, (float)Rng.NextDouble()), Lerp(300f, 1100f, (float)Rng.NextDouble())), 2800f, 0.2f,
                 Lerp(0.75f, 1.0f, (float)Rng.NextDouble()), size, size, Color.white, Lerp(-90f, 90f, (float)Rng.NextDouble()));
-            if (p != null) p.Flip = Lerp(7f, 14f, (float)Rng.NextDouble()); // coins turning over as they fly
+            if (p == null) continue;
+            if (spin != null)
+            {
+                p.Frames = spin;
+                p.FrameRate = Lerp(20f, 36f, (float)Rng.NextDouble()); // 1.2 to 2.2 half turns a second
+                p.FramePhase = Rng.Next(CoinFrames);
+                p.Spin *= 0.4f; // the turn is in the frames; only a slight roll in the plane
+            }
+            else p.Flip = Lerp(7f, 14f, (float)Rng.NextDouble()); // coins turning over as they fly
         }
 
         Shake(panel, 0.4f, 10f);
@@ -170,6 +181,13 @@ internal static class GambleFx
             p.Pos += p.Vel * dt;
             p.Rect.anchoredPosition = p.Pos;
             var size = Lerp(p.Size0, p.Size1, EaseOut(t));
+            if (p.Frames != null && p.Frames.Length > 0)
+            {
+                var frame = (int)((now - p.Born) * p.FrameRate + p.FramePhase) % p.Frames.Length;
+                if (frame < 0) frame += p.Frames.Length;
+                p.Image.sprite = p.Frames[frame];
+            }
+
             var flip = p.Flip > 0f ? Math.Abs((float)Math.Cos((now - p.Born) * p.Flip)) * 0.85f + 0.15f : 1f;
             p.Rect.sizeDelta = new Vector2(size * flip, size);
             p.Rect.localRotation = Quaternion.Euler(0f, 0f, p.Spin * (now - p.Born));
@@ -293,6 +311,45 @@ internal static class GambleFx
         var d = Math.Sqrt(x * x + y * y);
         return (float)Math.Clamp((1.0 - d) * 6.0, 0.0, 1.0) * (float)(0.75 + 0.25 * Math.Clamp(1.0 - d, 0, 1));
     });
+
+    private const int CoinFrames = 16;
+
+    /// <summary>Self-test: how many coin spin frames were cut (16 when the Meshy coin is in use).</summary>
+    public static int CoinSpinFrames => CoinSpin()?.Length ?? 0;
+    private static Sprite[]? _coinSpin;
+    private static bool _coinSpinTried;
+
+    /// <summary>
+    /// The jackpot coin's spin: 16 square frames in one strip (art/coin/coin_spin.png, rendered from Stefan's Meshy
+    /// model by art/coin/render_coin.py). Null if it is missing or can't be decoded; the drawn coin is used then.
+    /// </summary>
+    private static Sprite[]? CoinSpin()
+    {
+        if (_coinSpinTried) return _coinSpin;
+        _coinSpinTried = true;
+        try
+        {
+            var tex = IconSprites.Named("coin_spin.png")?.texture;
+            if (tex == null || tex.width < CoinFrames) return null;
+            var w = tex.width / CoinFrames;
+            var frames = new Sprite[CoinFrames];
+            for (var i = 0; i < CoinFrames; i++)
+            {
+                var s = Sprite.Create(tex, new Rect(i * w, 0, w, tex.height), new Vector2(0.5f, 0.5f), 100f);
+                s.name = "ARC_CoinSpin_" + i;
+                s.hideFlags = HideFlags.HideAndDontSave;
+                frames[i] = s;
+            }
+
+            _coinSpin = frames;
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-coin-spin", $"GambleFx: can't cut the coin spin ({ex.Message}), using the drawn coin.");
+        }
+
+        return _coinSpin;
+    }
 
     private static Sprite? _coin;
 

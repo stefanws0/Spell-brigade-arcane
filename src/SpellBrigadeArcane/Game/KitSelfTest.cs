@@ -118,6 +118,7 @@ internal static class KitSelfTest
 
         var toast = GambleShop.LastToast ?? "";
         if (roll < 0.5) Check(toast.StartsWith("JACKPOT", StringComparison.Ordinal), $"a pull where every card wins says JACKPOT ({toast})");
+        if (roll < 0.5) Check(GambleFx.CoinSpinFrames == 16, $"jackpot coins play the Meshy coin spin ({GambleFx.CoinSpinFrames} frames)");
         else Check(!toast.Contains("JACKPOT"), $"a losing pull doesn't say JACKPOT ({toast})");
     }
 
