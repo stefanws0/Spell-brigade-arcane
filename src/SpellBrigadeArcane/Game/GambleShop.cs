@@ -380,7 +380,7 @@ internal static class GambleShop
         var pivot = cardRect != null ? cardRect.pivot : new Vector2(0.5f, 0.5f);
         // What the card shows (frame, the badge on top, ...) in its own space: a spell card's own rect can be empty, so
         // the window is the bounds of everything visible on it.
-        var bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(reel.Card.transform);
+        var bounds = UiBounds.Of(reel.Card.transform, reel.Card.transform);
         var window = new Vector2(bounds.size.x, bounds.size.y);
         if (window.y < 50f) window = size.y > 50f ? size : new Vector2(300f, 440f);
         var centre = new Vector2(bounds.center.x, bounds.center.y);
@@ -564,8 +564,10 @@ internal static class GambleShop
         rect.anchoredPosition = new Vector2(600f, 0f); // until PlaceLever finds the cards
         rect.sizeDelta = new Vector2(LeverWidth, LeverHeight);
 
-        var baseArt = IconSprites.Named("lever_base.png");
+        LoadFrames();
+        var baseArt = Frames.Count > 0 ? Frames[0] : IconSprites.Named("lever_base.png");
         var cabinet = root.AddComponent<Image>();
+        _leverImage = cabinet;
         if (baseArt != null)
         {
             cabinet.sprite = baseArt;
@@ -587,6 +589,28 @@ internal static class GambleShop
         Handlers.Add(handler);
         button.onClick.AddListener(handler);
 
+        var label = Text(panel, root.transform, "PULL", 28f, new Color(0.95f, 0.95f, 0.97f));
+        label.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+        label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+        label.rectTransform.sizeDelta = new Vector2(Frames.Count > 0 ? 112f : 124f, Frames.Count > 0 ? 46f : 64f);
+        label.rectTransform.anchoredPosition = Art(100f, Frames.Count > 0 ? 389f : 376f);
+        label.enableWordWrapping = false;
+        label.enableAutoSizing = true;
+        label.fontSizeMin = 14f;
+        label.fontSizeMax = 26f;
+        label.outlineWidth = 0.2f;
+        label.outlineColor = new Color32(10, 10, 14, 255);
+        _lever = root;
+        _leverButton = button;
+        _leverLabel = label;
+        if (Frames.Count > 0)
+        {
+            // The 3D lever (Stefan's Meshy model, rendered as frames of the pull): the whole lever is the cabinet image.
+            label.transform.SetAsLastSibling();
+            AnimateLever(99f);
+            return;
+        }
+
         // Positions below are in the art's pixels (200 x 470, origin top left), turned into the cabinet's local space.
         var rod = ArtImage(root.transform, "ARC_LeverRod", IconSprites.Named("lever_rod.png"), new Vector2(40f, LeverRod),
             new Color(0.75f, 0.77f, 0.82f), new Vector2(0.5f, 0f));
@@ -597,21 +621,7 @@ internal static class GambleShop
         var ball = ArtImage(root.transform, "ARC_LeverBall", IconSprites.Named("lever_ball.png") ?? Circle(), new Vector2(96f, 96f),
             new Color(0.8f, 0.15f, 0.15f), new Vector2(0.5f, 0.5f));
 
-        var label = Text(panel, root.transform, "PULL", 28f, new Color(0.95f, 0.95f, 0.97f));
-        label.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
-        label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-        label.rectTransform.sizeDelta = new Vector2(124f, 80f);
-        label.rectTransform.anchoredPosition = Art(98f, 376f);
-        label.enableWordWrapping = false;
-        label.enableAutoSizing = true;
-        label.fontSizeMin = 16f;
-        label.fontSizeMax = 28f;
-        label.outlineWidth = 0.2f;
-        label.outlineColor = new Color32(10, 10, 14, 255);
-
-        _lever = root;
-        _leverButton = button;
-        _leverLabel = label;
+        label.transform.SetAsLastSibling();
         _leverArm = rod;
         _leverBall = ball;
         AnimateLever(99f);
@@ -626,6 +636,24 @@ internal static class GambleShop
     private const float LeverDown = -0.12f; // the arm's height when pulled all the way (below the hub)
 
     private static RectTransform? _leverArm;
+    private static Image? _leverImage;
+    private static readonly List<Sprite> Frames = new();
+    private const int FrameCount = 9;
+
+    /// <summary>The 3D lever's pull frames (art/lever3d), all or none.</summary>
+    private static void LoadFrames()
+    {
+        if (Frames.Count > 0) return;
+        var list = new List<Sprite>();
+        for (var i = 0; i < FrameCount; i++)
+        {
+            var sprite = IconSprites.Named($"lever3d_{i:00}.png");
+            if (sprite == null) return;
+            list.Add(sprite);
+        }
+
+        Frames.AddRange(list);
+    }
     private static RectTransform? _leverBall;
 
     /// <summary>A point of the 200 x 470 art in the cabinet's local space (centre pivot).</summary>
@@ -637,6 +665,15 @@ internal static class GambleShop
     /// </summary>
     private static void AnimateLever(float sincePull)
     {
+        if (Frames.Count > 0 && _leverImage != null)
+        {
+            // down in 0.25 s, back up over the next 0.45 s
+            var k = sincePull < 0.25f ? sincePull / 0.25f : sincePull < 0.7f ? 1f - (sincePull - 0.25f) / 0.45f : 0f;
+            var frame = Frames[Math.Clamp((int)Math.Round(Math.Clamp(k, 0f, 1f) * (Frames.Count - 1)), 0, Frames.Count - 1)];
+            if (_leverImage.sprite != frame) _leverImage.sprite = frame;
+            return;
+        }
+
         if (_leverBall == null || _leverArm == null) return;
         var t = sincePull < 0.25f ? sincePull / 0.25f : sincePull < 0.75f ? 1f - (sincePull - 0.25f) / 0.5f : 0f;
         t = Math.Clamp(t, 0f, 1f);
@@ -681,7 +718,7 @@ internal static class GambleShop
             if (reel.Window == null) return;
             var panelRect = panel.transform.TryCast<RectTransform>();
             if (panelRect == null) return;
-            var b = RectTransformUtility.CalculateRelativeRectTransformBounds(panel.transform, reel.Window.transform);
+            var b = UiBounds.Of(panel.transform, reel.Window.transform);
             var root = new GameObject("ARC_GamblePop");
             root.transform.SetParent(panel.transform, false);
             var rect = root.AddComponent<RectTransform>();
@@ -744,6 +781,18 @@ internal static class GambleShop
     /// </summary>
     private static void PlaceLever(StorePanel panel)
     {
+        try
+        {
+            PlaceLeverNow(panel);
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-lever-place", $"GambleShop: can't place the lever by the cards ({ex.GetType().Name}: {ex.Message}); it stays where it is.");
+        }
+    }
+
+    private static void PlaceLeverNow(StorePanel panel)
+    {
         if (_lever == null) return;
         var cards = panel.activeImprovementCards;
         if (cards == null || cards.Count == 0) return;
@@ -755,7 +804,7 @@ internal static class GambleShop
         {
             var card = cards[i];
             if (card == null || !card.gameObject.activeInHierarchy) continue;
-            var b = RectTransformUtility.CalculateRelativeRectTransformBounds(panel.transform, card.transform);
+            var b = UiBounds.Of(panel.transform, card.transform);
             if (b.size.y < 50f) continue;
             found = true;
             right = Math.Max(right, b.max.x);
@@ -897,6 +946,7 @@ internal static class GambleShop
         _leverLabel = null;
         _leverArm = null;
         _leverBall = null;
+        _leverImage = null;
     }
 
     private static void EndMission()
