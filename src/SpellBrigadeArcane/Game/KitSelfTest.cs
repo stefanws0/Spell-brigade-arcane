@@ -48,6 +48,9 @@ internal static class KitSelfTest
             add.Invoke(null, new object[] { Mod, "lever stays put on hover", 605, (Func<IEnumerator>)LeverStaysPut });
             add.Invoke(null, new object[] { Mod, "pull with the lever", 610, (Func<IEnumerator>)(() => PullAndCheck(true)) });
             add.Invoke(null, new object[] { Mod, "pull with the key", 640, (Func<IEnumerator>)(() => PullAndCheck(false)) });
+            // two forced pulls so every outcome gets a still: everything loses (Commons turn into duds), then everything wins
+            add.Invoke(null, new object[] { Mod, "losing pull (duds)", 660, (Func<IEnumerator>)(() => Forced(0.999, "lose")) });
+            add.Invoke(null, new object[] { Mod, "winning pull (jackpot)", 680, (Func<IEnumerator>)(() => Forced(0.0, "jackpot")) });
             ModLog.Info("KitSelfTest: Gamble self-test steps registered with the Test Kit.");
         }
         catch (Exception ex)
@@ -100,7 +103,25 @@ internal static class KitSelfTest
         Check(moved < 1f && grew < 0.01f, FormattableString.Invariant($"lever didn't move ({moved:0.#}) or grow ({grew:0.###}) with a grown card"));
     }
 
-    private static IEnumerator PullAndCheck(bool lever)
+    private static IEnumerator Forced(double roll, string tag)
+    {
+        GambleShop.ForcedRoll = roll;
+        try
+        {
+            var inner = PullAndCheck(false, tag);
+            while (inner.MoveNext()) yield return inner.Current;
+        }
+        finally
+        {
+            GambleShop.ForcedRoll = null;
+        }
+
+        var toast = GambleShop.LastToast ?? "";
+        if (roll < 0.5) Check(toast.StartsWith("JACKPOT", StringComparison.Ordinal), $"a pull where every card wins says JACKPOT ({toast})");
+        else Check(!toast.Contains("JACKPOT"), $"a losing pull doesn't say JACKPOT ({toast})");
+    }
+
+    private static IEnumerator PullAndCheck(bool lever, string? name = null)
     {
         // the cards must have finished flying in (a pull skips cards still animating)
         yield return (Func<bool>)(() => GambleShop.CanPull);
@@ -115,7 +136,7 @@ internal static class KitSelfTest
         Check(GambleShop.Spinning, "reels spinning");
         Check(GambleShop.PullsLeft == before - 1, $"one pull spent ({before} -> {GambleShop.PullsLeft})");
         Check(GambleShop.LastToast == null, $"last pull's summary gone once the next pull starts ({GambleShop.LastToast ?? "none"})");
-        var tag = lever ? "lever" : "key";
+        var tag = name ?? (lever ? "lever" : "key");
         // Watch the whole spin every frame: the real card must stay invisible under its reel and every face part
         // outside the window must be clipped. Shots at 0.4 s, 1.0 s and 2.2 s (left reel landed, others spinning).
         var start = Time.unscaledTime;

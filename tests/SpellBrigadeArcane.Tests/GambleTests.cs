@@ -122,11 +122,18 @@ public class GambleTests
     }
 
     [Fact]
+    public void ReelPosition_StillMovesRightBeforeItStops()
+    {
+        // 0.3 s before a 3.4 s stop the reel is still most of a face away from the result
+        Assert.True(Gamble.ReelPosition(3.1f, 3.4f, Gamble.ReelCells) < Gamble.ReelCells - 1.7f);
+    }
+
+    [Fact]
     public void ReelPosition_SlowsDownBeforeLanding()
     {
         var early = Gamble.ReelPosition(0.2f, 2f, 14) - Gamble.ReelPosition(0f, 2f, 14);
         var late = Gamble.ReelPosition(2f, 2f, 14) - Gamble.ReelPosition(1.8f, 2f, 14);
-        Assert.True(early > late * 5);
+        Assert.True(early > late * 2.5f);
     }
 
     [Theory]

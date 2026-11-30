@@ -27,7 +27,7 @@ using Object = UnityEngine.Object;
 internal static class GambleShop
 {
     private const int MaxErrors = 5;
-    private const float ToastSeconds = 2.5f;
+    private const float ToastSeconds = 3f;
 
     private static readonly Color[] RarityColors =
     {
@@ -338,7 +338,7 @@ internal static class GambleShop
 
     /// <summary>The mission's pulls; a hands-free self-test (Test Kit) gets at least 3 so its steps can pull.</summary>
     private static int ChargesThisMission() =>
-        KitSelfTest.Active ? Math.Max(MissionBonuses.GambleCharges, 3) : MissionBonuses.GambleCharges;
+        KitSelfTest.Active ? Math.Max(MissionBonuses.GambleCharges, 5) : MissionBonuses.GambleCharges;
 
     // ---- for the self-test steps (KitSelfTest) ----
 
@@ -351,6 +351,9 @@ internal static class GambleShop
     internal static bool LeverReady => _lever != null && _leverPlaced && _lever.activeSelf;
     /// <summary>When each reel of the last pull stops (s after the pull, tease included); the self-test times its shots by them.</summary>
     internal static readonly List<float> StopTimes = new();
+
+    /// <summary>Self-test only: every card of the next pulls rolls this (0 wins, 0.999 loses) so duds and jackpots get a look.</summary>
+    internal static double? ForcedRoll;
 
     /// <summary>Dud tags on the shop's cards right now.</summary>
     internal static int DudTags()
@@ -552,7 +555,7 @@ internal static class GambleShop
             var item = old.TryCast<ImprovementItem>()!;
             var rarity = GambleRarity(old)!.Value;
             var dud = Duds.Contains(old.Pointer);
-            var outcome = Gamble.Resolve(rarity, dud, Rng.NextDouble(), _loadedDice);
+            var outcome = Gamble.Resolve(rarity, dud, ForcedRoll ?? Rng.NextDouble(), _loadedDice);
             var next = Outcome(manager, item, outcome);
             if (next == null)
             {
@@ -663,8 +666,9 @@ internal static class GambleShop
         var summary = Gamble.Summary(Outcomes);
         var jackpotPull = summary.StartsWith("JACKPOT", StringComparison.Ordinal);
         var ups = Outcomes.FindAll(o => o.Won).Count;
-        var good = jackpotPull || ups * 2 >= Outcomes.Count;
-        Toast(summary, good);
+        var downs = Outcomes.Count - ups;
+        var good = jackpotPull || ups >= downs;
+        Toast(summary, jackpotPull || ups > downs ? 1 : ups == downs ? 0 : -1);
         // one closing stinger for the whole pull (the per-reel ones are short), loudest for a jackpot
         if (jackpotPull) GambleSound.Play("jackpot", 1f);
         else if (good) GambleSound.Play("win", 0.9f);
@@ -1571,7 +1575,7 @@ internal static class GambleShop
             rect.anchorMin = panelRect.pivot;
             rect.anchorMax = panelRect.pivot;
             rect.sizeDelta = new Vector2(b.Width, b.Height);
-            rect.anchoredPosition = new Vector2(b.CentreX, b.CentreY - b.Height * 0.085f); // the card's empty middle, between its description and rarity
+            rect.anchoredPosition = new Vector2(b.CentreX, b.CentreY - b.Height * 0.15f); // the card's empty lower third, under the value line and above the rarity
             var text = Gamble.LandingText(o);
             var size = Math.Max(80f, b.Height * (kind == 1 ? 0.155f : 0.13f)); // fits the gap between description and rarity
             var font = FontSource(panel);
@@ -1772,29 +1776,40 @@ internal static class GambleShop
     }
 
     /// <summary>A short message at the top of the shop for a couple of seconds.</summary>
-    private static void Toast(string message, bool good)
+    private static void Toast(string message, bool good) => Toast(message, good ? 1 : -1);
+
+    /// <summary>
+    /// The pull's payoff line, centred under the cards in the cards' title font, about the size of a card name:
+    /// gold for a net win (<paramref name="tone"/> 1), grey for even (0), red for a net loss (-1); pops in with a punch.
+    /// </summary>
+    private static void Toast(string message, int tone)
     {
         var panel = NetworkSingleton<StoreManager>.Instance?.storePanel;
         if (panel == null) return;
+        var panelRect = panel.transform.TryCast<RectTransform>();
         if (_toast == null)
         {
-            // Above the lever (it says what the pull did), clear of the shop's title and the cards' texts.
-            var underLever = _lever != null;
-            var text = Text(FontSource(panel), underLever ? _lever!.transform : panel.transform, "", underLever ? 40f : 44f, Color.white);
-            var rect = text.rectTransform;
-            rect.anchorMin = underLever ? new Vector2(0.5f, 1f) : new Vector2(0.5f, 0.84f);
-            rect.anchorMax = rect.anchorMin;
-            rect.pivot = underLever ? new Vector2(0.5f, 0f) : new Vector2(0.5f, 0.5f);
-            rect.sizeDelta = underLever ? new Vector2(700f, 60f) : new Vector2(1000f, 80f);
-            rect.anchoredPosition = underLever ? new Vector2(0f, 14f) : Vector2.zero;
+            var text = Text(FontSource(panel), panel.transform, "", 64f, Color.white);
+            text.gameObject.name = "ARC_GambleToast";
             text.enableWordWrapping = false;
-            text.outlineWidth = 0.2f;
-            text.outlineColor = new Color32(20, 10, 30, 255);
+            text.fontStyle = FontStyles.Bold;
+            text.characterSpacing = 4f;
+            text.outlineWidth = 0.24f;
+            text.outlineColor = new Color32(16, 8, 24, 255);
             _toast = text;
         }
 
-        _toast.color = good ? new Color(1f, 0.84f, 0.35f) : new Color(0.95f, 0.55f, 0.45f);
-        _toast.text = message;
+        var rect = _toast.rectTransform;
+        var pivot = panelRect != null ? panelRect.pivot : new Vector2(0.5f, 0.5f);
+        rect.anchorMin = pivot;
+        rect.anchorMax = pivot;
+        rect.pivot = new Vector2(0.5f, 1f);
+        rect.sizeDelta = new Vector2(1600f, 90f);
+        if (LeverAndCards(out var cards, out _)) rect.anchoredPosition = new Vector2(cards.CentreX, cards.MinY - 18f); // under the cards' level dots
+        else rect.anchoredPosition = new Vector2(0f, -300f);
+
+        _toast.color = tone > 0 ? new Color(1f, 0.82f, 0.3f) : tone == 0 ? new Color(0.78f, 0.78f, 0.8f) : new Color(0.93f, 0.4f, 0.36f);
+        _toast.text = message.ToUpperInvariant().Replace("X1.5", "x1.5");
         _toast.gameObject.SetActive(true);
         _toastCards = null;
         _toast.transform.SetAsLastSibling();

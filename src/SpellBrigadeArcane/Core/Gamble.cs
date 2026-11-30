@@ -91,7 +91,12 @@ public static class Gamble
     {
         if (!(stopAt > 0f) || cells < 2) return Math.Max(0, cells - 1);
         var u = Math.Clamp(elapsed / stopAt, 0f, 1f);
-        var eased = 1f - (1f - u) * (1f - u) * (1f - u);
+        // speed falls in a straight line from v0 to a quarter of it, so the reel still clicks over its last faces
+        // and the result arrives with some speed (a cubic ease-out crawled for its last ~30 %: the reels looked
+        // landed long before they stopped, which killed the tension on the last one)
+        const float r = 0.35f;
+        var v0 = 2f / (1f + r);
+        var eased = v0 * u - v0 * (1f - r) * u * u / 2f;
         return eased * (cells - 1);
     }
 
