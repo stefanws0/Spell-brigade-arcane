@@ -61,6 +61,16 @@ public static class Gamble
             : new GambleOutcome(false, rarity - 1, 1f, false);
     }
 
+    /// <summary>
+    /// The outcome when the card has no version at the rarity <paramref name="outcome"/> steps to (the game has no
+    /// Legendary Movement Speed, for one): that card's top rarity is treated like Legendary (a win is x1.5 on the
+    /// same card) and its bottom like Common (a loss is a dud), so every stat card can play.
+    /// </summary>
+    public static GambleOutcome AtEdge(int rarity, GambleOutcome outcome) =>
+        outcome.Won
+            ? new GambleOutcome(true, rarity, LegendaryWinMultiplier, false)
+            : new GambleOutcome(false, rarity, 0f, true);
+
     /// <summary>Reel cells a card scrolls through before it lands (the last cell is the result).</summary>
     public const int ReelCells = 18;
 

@@ -204,4 +204,18 @@ public class GambleTests
         Assert.Equal("x1.5", Gamble.LandingText(Gamble.Resolve(Gamble.Legendary, false, 0.0, false)));
         Assert.Equal("DUD", Gamble.LandingText(Gamble.Resolve(Gamble.Common, false, 0.99, false)));
     }
+
+    [Fact]
+    public void AtEdge_TopRarityWinsTimesOneAndAHalf_BottomLosesToADud()
+    {
+        var win = Gamble.AtEdge(Gamble.Epic, Gamble.Resolve(Gamble.Epic, false, 0.0, false));
+        Assert.True(win.Won);
+        Assert.Equal(Gamble.Epic, win.Rarity);
+        Assert.Equal(Gamble.LegendaryWinMultiplier, win.ValueMultiplier);
+        Assert.False(win.Dud);
+        var loss = Gamble.AtEdge(Gamble.Rare, Gamble.Resolve(Gamble.Rare, false, 0.999, false));
+        Assert.False(loss.Won);
+        Assert.Equal(Gamble.Rare, loss.Rarity);
+        Assert.True(loss.Dud);
+    }
 }

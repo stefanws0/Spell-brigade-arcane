@@ -600,6 +600,15 @@ internal static class GambleShop
             var dud = Duds.Contains(old.Pointer);
             var outcome = Gamble.Resolve(rarity, dud, ForcedRoll ?? Rng.NextDouble(), _loadedDice);
             var next = Outcome(manager, item, outcome);
+            if (next == null && !dud && outcome.Rarity != rarity)
+            {
+                // no card at that rarity (no Legendary Movement Speed in the game): this rarity is the card's top or bottom
+                ModLog.InfoOnce("gamble-edge-" + item.Stat + "-" + outcome.Rarity,
+                    $"GambleShop: no {(RarityType)outcome.Rarity} '{old.TitleEntry}' in the game; {(RarityType)rarity} is its {(outcome.Won ? "top (a win is x1.5)" : "bottom (a loss is a dud)")}.");
+                outcome = Gamble.AtEdge(rarity, outcome);
+                next = Outcome(manager, item, outcome);
+            }
+
             if (next == null)
             {
                 ModLog.Warn($"GambleShop: no {(RarityType)outcome.Rarity} version of '{old.TitleEntry}' ({item.Stat}) found; this card sits out.");
