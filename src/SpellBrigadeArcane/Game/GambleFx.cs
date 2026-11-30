@@ -44,7 +44,7 @@ internal static class GambleFx
     public static void Win(Transform panel, Vector2 centre, Vector2 cardSize, Color colour, bool big)
     {
         Ring(panel, centre, cardSize.x * 0.55f, cardSize.x * (big ? 1.9f : 1.45f), colour, big ? 0.7f : 0.5f);
-        var n = big ? 46 : 26;
+        var n = big ? 56 : 34;
         for (var i = 0; i < n; i++)
         {
             var a = (float)(Rng.NextDouble() * Math.PI * 2);
@@ -52,20 +52,23 @@ internal static class GambleFx
             var c = Color.Lerp(colour, Color.white, (float)Rng.NextDouble() * 0.45f);
             Spawn(panel, Star(), centre + new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * cardSize.x * 0.12f,
                 new Vector2((float)Math.Cos(a), (float)Math.Sin(a)) * speed, 900f, 2.2f, Lerp(0.6f, 1.1f, (float)Rng.NextDouble()),
-                Lerp(30f, 64f, (float)Rng.NextDouble()), 6f, c, Lerp(-360f, 360f, (float)Rng.NextDouble()));
+                Lerp(60f, 120f, (float)Rng.NextDouble()), 10f, c, Lerp(-360f, 360f, (float)Rng.NextDouble()));
         }
     }
 
     /// <summary>A reel landed one rarity down (or a dud): a heavy grey puff sinking from the card's bottom half.</summary>
     public static void Loss(Transform panel, Vector2 centre, Vector2 cardSize, Color colour)
     {
-        var grey = Color.Lerp(colour, new Color(0.45f, 0.45f, 0.5f), 0.6f);
-        for (var i = 0; i < 16; i++)
+        // the opposite of a win: a dull ring closing in on the card and a few cold embers dropping off its bottom edge
+        var dull = Color.Lerp(colour, new Color(0.35f, 0.38f, 0.48f), 0.55f);
+        Spawn(panel, RingSprite(), centre, Vector2.zero, 0f, 0f, 0.45f, cardSize.x * 1.5f, cardSize.x * 0.7f,
+            new Color(dull.r, dull.g, dull.b, 0.7f), 0f);
+        for (var i = 0; i < 14; i++)
         {
-            var x = Lerp(-0.45f, 0.45f, (float)Rng.NextDouble()) * cardSize.x;
-            Spawn(panel, Disc(), centre + new Vector2(x, -cardSize.y * Lerp(0.05f, 0.35f, (float)Rng.NextDouble())),
-                new Vector2(x * 0.6f, Lerp(-160f, -40f, (float)Rng.NextDouble())), -60f, 1.8f, Lerp(0.7f, 1.1f, (float)Rng.NextDouble()),
-                Lerp(60f, 110f, (float)Rng.NextDouble()), Lerp(160f, 260f, (float)Rng.NextDouble()), new Color(grey.r, grey.g, grey.b, 0.45f), 0f);
+            var x = Lerp(-0.42f, 0.42f, (float)Rng.NextDouble()) * cardSize.x;
+            Spawn(panel, Star(), centre + new Vector2(x, -cardSize.y * 0.42f), new Vector2(x * 0.15f, Lerp(-80f, 40f, (float)Rng.NextDouble())),
+                700f, 0.6f, Lerp(0.6f, 1.0f, (float)Rng.NextDouble()), Lerp(26f, 44f, (float)Rng.NextDouble()), 10f,
+                new Color(dull.r, dull.g, dull.b, 0.85f), 0f);
         }
     }
 

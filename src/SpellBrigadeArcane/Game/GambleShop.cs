@@ -73,6 +73,7 @@ internal static class GambleShop
         public Vector2 FaceHome;
         public Vector2 ContentCentre; // the card's drawn centre relative to a face's pivot
         public float ContentHeight; // the card's drawn height (the window without its soft edges)
+        public float ContentWidth;
         public RectTransform? Window;
         public readonly List<(CanvasGroup Group, float Alpha, bool Added)> Hidden = new();
         public readonly List<Graphic> HiddenGraphics = new();
@@ -713,6 +714,7 @@ internal static class GambleShop
         reel.FaceHome = -centre;
         reel.ContentCentre = centre;
         reel.ContentHeight = window.y;
+        reel.ContentWidth = window.x;
         reel.Window = rect;
         reel.Strip = Gamble.ReelStrip(Math.Max(0, startRarity), reel.Outcome.Rarity, Gamble.ReelCells, Rng);
 
@@ -964,14 +966,12 @@ internal static class GambleShop
             if (child.name.StartsWith("ARC_", StringComparison.Ordinal)) Object.DestroyImmediate(child.gameObject);
         }
 
-        if (key == StartFace && _dumps < 6)
+        StripToVisuals(copy);
+        if (key == StartFace && ModConfig.GambleCaptures.Value && _dumps < 3)
         {
-            _dumps++;
-            DumpGraphics(reel.Card.gameObject, $"real card {reel.Card.name}");
-            StripToVisuals(copy);
+            _dumps++; // [Debug] GambleCaptures: what a reel copy is made of (found the highlight layer behind the flat colour)
             DumpGraphics(copy, $"face copy of {reel.Card.name}");
         }
-        else StripToVisuals(copy);
         var rect = copy.transform.TryCast<RectTransform>()!;
         rect.anchorMin = new Vector2(0.5f, 0.5f);
         rect.anchorMax = new Vector2(0.5f, 0.5f);
@@ -1079,14 +1079,32 @@ internal static class GambleShop
             var target = leaving ? -h / 2f + height * h / 2f : h / 2f - height * h / 2f;
             face.localScale = new Vector3(1f, height, 1f);
             face.anchoredPosition = new Vector2(reel.FaceHome.x, target - height * reel.ContentCentre.y);
-            var group = face.GetComponent<CanvasGroup>() ?? face.gameObject.AddComponent<CanvasGroup>();
-            group.alpha = 0.35f + 0.65f * height; // the flattened face is turned away: darker
-            group.blocksRaycasts = false;
+            // The flattened face is turned away, so it darkens: a black veil over it, not transparency (a see-through
+            // face shows the selected card's full-size highlight layer under its panel as a flat colour slab).
+            Shade(reel, face).color = new Color(0f, 0f, 0f, 0.7f * (1f - height));
             if (!face.gameObject.activeSelf) face.gameObject.SetActive(true);
         }
 
         foreach (var pair in reel.Faces)
             if (!shown.Contains(pair.Key) && pair.Value != null && pair.Value.gameObject.activeSelf) pair.Value.gameObject.SetActive(false);
+    }
+
+    private static Image Shade(Reel reel, RectTransform face)
+    {
+        var existing = face.Find("ARC_Shade");
+        if (existing != null) return existing.GetComponent<Image>();
+        var go = new GameObject("ARC_Shade");
+        go.transform.SetParent(face, false);
+        var rect = go.AddComponent<RectTransform>();
+        rect.anchorMin = face.pivot; // the face's pivot point, where offsets are the card's own space
+        rect.anchorMax = face.pivot;
+        rect.sizeDelta = new Vector2(reel.ContentWidth, reel.ContentHeight);
+        rect.anchoredPosition = reel.ContentCentre;
+        var image = go.AddComponent<Image>();
+        image.raycastTarget = false;
+        image.color = new Color(0f, 0f, 0f, 0f);
+        go.transform.SetAsLastSibling();
+        return image;
     }
 
     /// <summary>Where to take the font from: a card's (its title font), else the panel's.</summary>
@@ -1305,7 +1323,7 @@ internal static class GambleShop
             rect.anchorMin = panelRect.pivot;
             rect.anchorMax = panelRect.pivot;
             rect.sizeDelta = new Vector2(b.Width, b.Height);
-            rect.anchoredPosition = new Vector2(b.CentreX, b.CentreY);
+            rect.anchoredPosition = new Vector2(b.CentreX, b.CentreY - b.Height * 0.1f); // the card's empty middle, under its text
             var text = Gamble.LandingText(o);
             var size = Math.Max(90f, b.Height * (kind == 1 ? 0.2f : 0.17f));
             var font = FontSource(panel);
@@ -1512,7 +1530,7 @@ internal static class GambleShop
         {
             // Above the lever (it says what the pull did), clear of the shop's title and the cards' texts.
             var underLever = _lever != null;
-            var text = Text(FontSource(panel), underLever ? _lever!.transform : panel.transform, "", underLever ? 34f : 44f, Color.white);
+            var text = Text(FontSource(panel), underLever ? _lever!.transform : panel.transform, "", underLever ? 40f : 44f, Color.white);
             var rect = text.rectTransform;
             rect.anchorMin = underLever ? new Vector2(0.5f, 1f) : new Vector2(0.5f, 0.84f);
             rect.anchorMax = rect.anchorMin;
