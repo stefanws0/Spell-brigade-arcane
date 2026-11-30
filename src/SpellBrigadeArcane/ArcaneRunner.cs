@@ -17,6 +17,19 @@ public class ArcaneRunner : MonoBehaviour
     /// <summary>The injected runner (for coroutines).</summary>
     internal static ArcaneRunner? Instance { get; set; }
 
+    /// <summary>After the game's own Update code: keeps the cards under spinning reels switched off.</summary>
+    public void LateUpdate()
+    {
+        try
+        {
+            GambleShop.KeepCardsHidden();
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("gamble-late", ex, Time.unscaledTime);
+        }
+    }
+
     public void Update()
     {
         var now = Time.unscaledTime;

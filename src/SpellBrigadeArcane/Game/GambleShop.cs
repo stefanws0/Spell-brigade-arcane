@@ -71,6 +71,8 @@ internal static class GambleShop
         public readonly Dictionary<int, RectTransform> Faces = new(); // StartFace, ResultFace, or a rarity 0-3
         public float CellHeight;
         public Vector2 FaceHome;
+        public Vector2 ContentCentre; // the card's drawn centre relative to a face's pivot
+        public float ContentHeight; // the card's drawn height (the window without its soft edges)
         public RectTransform? Window;
         public readonly List<(CanvasGroup Group, float Alpha, bool Added)> Hidden = new();
         public readonly List<Graphic> HiddenGraphics = new();
@@ -328,13 +330,17 @@ internal static class GambleShop
             var cardT = reel.Card.transform;
             foreach (var g in reel.Card.GetComponentsInChildren<Graphic>(false))
             {
-                // strict: any switched-on part counts, whatever its fade (fades are what let texts through before)
-                if (g == null || !g.enabled || UnderReel(g.transform, cardT)) continue;
+                // strict: any switched-on part with colour counts, whatever its CanvasGroup fade (fades let texts through before)
+                if (g == null || !g.enabled || UnderReel(g.transform, cardT) || g.color.a < 0.02f) continue;
                 showing++;
-                if (example.Length == 0) example = $"card part on: {g.name} (alpha {g.color.a * EffectiveAlpha(g.transform):0.00})";
+                if (example.Split(';').Length <= 3 && !example.Contains(g.name))
+                    example += $"card part on: {g.name} (alpha {g.color.a * EffectiveAlpha(g.transform):0.00}); ";
             }
 
             var window = RectIn(reel.Window.transform, reel.Window);
+            // a little room for the card's own glow, which the real card spreads past its frame as well
+            var padX = window.Width * 0.06f;
+            var padY = window.Height * 0.06f;
             foreach (var face in reel.Faces.Values)
             {
                 if (face == null || !face.gameObject.activeInHierarchy) continue;
@@ -343,21 +349,10 @@ internal static class GambleShop
                 {
                     if (g == null || !g.enabled || g.color.a < 0.02f) continue;
                     var b = RectIn(reel.Window.transform, g.rectTransform);
-                    var outside = b.MinX < window.MinX - 1f || b.MaxX > window.MaxX + 1f || b.MinY < window.MinY - 1f || b.MaxY > window.MaxY + 1f;
-                    if (!outside) continue;
-                    bool clipped;
-                    try
-                    {
-                        clipped = g.canvasRenderer.hasRectClipping || g.canvasRenderer.cull;
-                    }
-                    catch
-                    {
-                        clipped = true; // can't tell in this build
-                    }
-
-                    if (clipped) continue;
+                    var outside = b.MinX < window.MinX - padX || b.MaxX > window.MaxX + padX || b.MinY < window.MinY - padY || b.MaxY > window.MaxY + padY;
+                    if (!outside) continue; // (clipping can't be trusted: the card shaders ignore it, so only position counts)
                     unclipped++;
-                    if (example.Length == 0) example = "unclipped face part: " + g.name;
+                    if (example.Length == 0) example = FormattableString.Invariant($"face part outside the card: {g.name} y {b.MinY:0}..{b.MaxY:0} vs {window.MinY:0}..{window.MaxY:0}");
                 }
             }
         }
@@ -665,6 +660,8 @@ internal static class GambleShop
         // A face is a copy of the card, so its own origin must sit where the card's is: the window's centre is at
         // `centre` in the card's space, so the card's origin is at -centre in the window's.
         reel.FaceHome = -centre;
+        reel.ContentCentre = centre;
+        reel.ContentHeight = window.y;
         reel.Window = rect;
         reel.Strip = Gamble.ReelStrip(Math.Max(0, startRarity), reel.Outcome.Rarity, Gamble.ReelCells, Rng);
 
@@ -804,6 +801,62 @@ internal static class GambleShop
         }
     }
 
+    /// <summary>
+    /// Run after the game's Update (the cards' own code switches some parts back on each frame): every part of a card
+    /// under a spinning reel goes off again before the frame is drawn, including parts the card turned on since.
+    /// </summary>
+    internal static void KeepCardsHidden()
+    {
+        if (!_spinning) return;
+        try
+        {
+            HideAgain();
+        }
+        finally
+        {
+            if (KitSelfTest.Active) RecordAudit();
+        }
+    }
+
+    /// <summary>The self-test's view of every spinning frame, taken after <see cref="KeepCardsHidden"/> (what is drawn).</summary>
+    internal sealed class AuditStats
+    {
+        public int Frames, BadFrames, MaxShowing, MaxOutside, MaxCanvases;
+        public string Example = "";
+    }
+
+    internal static AuditStats Audit = new();
+
+    private static void RecordAudit()
+    {
+        var a = SpinAudit();
+        Audit.Frames++;
+        if (a.CardShowing > 0 || a.Unclipped > 0 || a.Canvases > 0)
+        {
+            Audit.BadFrames++;
+            if (Audit.Example.Length == 0) Audit.Example = a.Example;
+        }
+
+        Audit.MaxShowing = Math.Max(Audit.MaxShowing, a.CardShowing);
+        Audit.MaxOutside = Math.Max(Audit.MaxOutside, a.Unclipped);
+        Audit.MaxCanvases = Math.Max(Audit.MaxCanvases, a.Canvases);
+    }
+
+    private static void HideAgain()
+    {
+        foreach (var reel in Reels)
+        {
+            if (reel.Landed || reel.Card == null) continue;
+            var t = reel.Card.transform;
+            foreach (var graphic in reel.Card.GetComponentsInChildren<Graphic>(false))
+            {
+                if (graphic == null || !graphic.enabled || UnderReel(graphic.transform, t)) continue;
+                graphic.enabled = false;
+                if (!reel.HiddenGraphics.Contains(graphic)) reel.HiddenGraphics.Add(graphic);
+            }
+        }
+    }
+
     /// <summary>True when <paramref name="t"/> is one of our ARC_ objects (or under one) below <paramref name="card"/>.</summary>
     private static bool UnderReel(Transform t, Transform card)
     {
@@ -915,18 +968,33 @@ internal static class GambleShop
         foreach (var graphic in copy.GetComponentsInChildren<Graphic>(true)) graphic.raycastTarget = false;
     }
 
-    /// <summary>Shows the two faces in the window at reel position <paramref name="pos"/> (in cells) and hides the rest.</summary>
+    /// <summary>
+    /// Shows the reel at position <paramref name="pos"/> (in cells) like a drum turning toward the player: the face
+    /// leaving rolls down and flattens against the window's bottom edge while the next one unrolls from the top edge.
+    /// Both always stay inside the card's own area, so nothing depends on clipping (the cards' art shaders ignore the
+    /// UI clip rect, which let scrolled copies show above and below the card).
+    /// </summary>
     private static void PlaceFaces(Reel reel, float pos)
     {
         var top = (int)Math.Floor(pos);
+        var f = pos - top; // 0 = cell `top` fills the window, 1 = cell `top + 1` does
         var shown = new HashSet<int>();
         for (var cell = top; cell <= top + 1 && cell < reel.Strip.Length; cell++)
         {
             var key = cell == 0 ? StartFace : cell == reel.Strip.Length - 1 ? ResultFace : reel.Strip[cell];
             if (!reel.Faces.TryGetValue(key, out var face) || face == null || shown.Contains(key)) continue;
+            var leaving = cell == top;
+            var height = leaving ? 1f - f : f; // share of the window this face takes
+            if (height < 0.01f) continue;
             shown.Add(key);
-            // Cell n sits n cells above the window and the reel scrolls down: offset = (n - pos) cells.
-            face.anchoredPosition = reel.FaceHome + new Vector2(0f, (cell - pos) * reel.CellHeight);
+            var h = reel.ContentHeight;
+            // where the face's drawn centre goes: the leaving one sits on the bottom edge, the coming one on the top
+            var target = leaving ? -h / 2f + height * h / 2f : h / 2f - height * h / 2f;
+            face.localScale = new Vector3(1f, height, 1f);
+            face.anchoredPosition = new Vector2(reel.FaceHome.x, target - height * reel.ContentCentre.y);
+            var group = face.GetComponent<CanvasGroup>() ?? face.gameObject.AddComponent<CanvasGroup>();
+            group.alpha = 0.35f + 0.65f * height; // the flattened face is turned away: darker
+            group.blocksRaycasts = false;
             if (!face.gameObject.activeSelf) face.gameObject.SetActive(true);
         }
 
@@ -1006,7 +1074,7 @@ internal static class GambleShop
         button.onClick.AddListener(handler);
 
         // Nothing is written on the lever itself (Stefan, 30 Nov): pulls left and the key go in a caption under it.
-        var label = Text(FontSource(panel), root.transform, "", 30f, new Color(0.95f, 0.95f, 0.97f));
+        var label = Text(FontSource(panel), root.transform, "", 24f, new Color(0.95f, 0.95f, 0.97f));
         label.name = "ARC_LeverCaption";
         label.rectTransform.anchorMin = new Vector2(0.5f, 0f);
         label.rectTransform.anchorMax = new Vector2(0.5f, 0f);
