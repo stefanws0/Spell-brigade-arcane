@@ -913,7 +913,14 @@ internal static class GambleShop
             if (child.name.StartsWith("ARC_", StringComparison.Ordinal)) Object.DestroyImmediate(child.gameObject);
         }
 
-        StripToVisuals(copy);
+        if (key == StartFace && _dumps < 6)
+        {
+            _dumps++;
+            DumpGraphics(reel.Card.gameObject, $"real card {reel.Card.name}");
+            StripToVisuals(copy);
+            DumpGraphics(copy, $"face copy of {reel.Card.name}");
+        }
+        else StripToVisuals(copy);
         var rect = copy.transform.TryCast<RectTransform>()!;
         rect.anchorMin = new Vector2(0.5f, 0.5f);
         rect.anchorMax = new Vector2(0.5f, 0.5f);
@@ -926,6 +933,34 @@ internal static class GambleShop
         Object.Destroy(holder);
         copy.SetActive(false);
         reel.Faces[key] = rect;
+    }
+
+    private static int _dumps;
+
+    /// <summary>[diagnostic] Every drawn part of a card: why do some reel copies show a flat rarity colour?</summary>
+    private static void DumpGraphics(GameObject root, string what)
+    {
+        try
+        {
+            var selected = UnityEngine.EventSystems.EventSystem.current?.currentSelectedGameObject;
+            var lines = new List<string> { $"GambleShop dump: {what} (selected: {(selected != null ? selected.name : "none")}, scale {root.transform.localScale.x:0.00})" };
+            foreach (var g in root.GetComponentsInChildren<Graphic>(true))
+            {
+                if (g == null) continue;
+                var path = g.name;
+                for (var p = g.transform.parent; p != null && p != root.transform; p = p.parent) path = p.name + "/" + path;
+                var r = g.rectTransform.rect;
+                var mat = g.material;
+                lines.Add(FormattableString.Invariant(
+                    $"  {path} [{g.GetIl2CppType().Name}] on={g.enabled}/{g.gameObject.activeInHierarchy} col=({g.color.r:0.00},{g.color.g:0.00},{g.color.b:0.00},{g.color.a:0.00}) grp={EffectiveAlpha(g.transform):0.00} size={r.width:0}x{r.height:0} mat={(mat != null ? mat.name : "-")} shader={(mat != null && mat.shader != null ? mat.shader.name : "-")}"));
+            }
+
+            ModLog.Info(string.Join("\n", lines));
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-dump", $"GambleShop: dump failed ({ex.Message}).");
+        }
     }
 
     /// <summary>Removes the card's game code, buttons and animators from a copy; keeps images, texts and layout.</summary>
