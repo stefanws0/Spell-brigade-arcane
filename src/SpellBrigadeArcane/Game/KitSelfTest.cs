@@ -1,0 +1,154 @@
+namespace SpellBrigadeArcane.Game;
+
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using SpellBrigadeArcane.Core;
+using UnityEngine;
+
+/// <summary>
+/// Gamble's steps for the Test Kit's hands-free self-test (Test Kit 0.3.0+, found by reflection, no reference): with the
+/// level-up shop held open (orders 600-694) it checks the lever sits beside the cards and stays put on hover, pulls with
+/// the lever and with the key, and checks every card landed one rarity up or down and was swapped. Without the kit (or
+/// outside an armed self-test) nothing here runs.
+/// </summary>
+internal static class KitSelfTest
+{
+    private const string Mod = "Gamble";
+    private static Type? _api;
+    private static PropertyInfo? _active;
+
+    public static bool Active
+    {
+        get
+        {
+            try
+            {
+                return _active != null && (bool)_active.GetValue(null)!;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>Called once the kit has loaded (soft dependency); logs and carries on without it.</summary>
+    public static void Register()
+    {
+        try
+        {
+            _api = Type.GetType("SpellBrigadeTestKit.SelfTestApi, SpellBrigadeTestKit");
+            if (_api == null) return;
+            _active = _api.GetProperty("Active");
+            var add = _api.GetMethod("AddStep");
+            if (add == null) return;
+            add.Invoke(null, new object[] { Mod, "lever beside the cards", 600, (Func<IEnumerator>)LeverPlaced });
+            add.Invoke(null, new object[] { Mod, "lever stays put on hover", 605, (Func<IEnumerator>)LeverStaysPut });
+            add.Invoke(null, new object[] { Mod, "pull with the lever", 610, (Func<IEnumerator>)(() => PullAndCheck(true)) });
+            add.Invoke(null, new object[] { Mod, "pull with the key", 640, (Func<IEnumerator>)(() => PullAndCheck(false)) });
+            ModLog.Info("KitSelfTest: Gamble self-test steps registered with the Test Kit.");
+        }
+        catch (Exception ex)
+        {
+            ModLog.Warn($"KitSelfTest: can't register with the Test Kit ({ex.GetType().Name}: {ex.Message}).");
+        }
+    }
+
+    private static void Capture(string label) => _api?.GetMethod("Capture")?.Invoke(null, new object[] { Mod, label });
+
+    private static bool Check(bool ok, string what) =>
+        _api?.GetMethod("Check")?.Invoke(null, new object[] { Mod, ok, what }) is true;
+
+    private static void Mark(string text) => _api?.GetMethod("Mark")?.Invoke(null, new object[] { Mod, text });
+
+    private static readonly string[] Names = { "Common", "Rare", "Epic", "Legendary" };
+
+    private static Vector2 _leverPos;
+    private static Vector3 _leverScale;
+
+    private static IEnumerator LeverPlaced()
+    {
+        yield return (Func<bool>)(() => GambleShop.LeverReady);
+        yield return 0.5f;
+        Capture("shop-with-lever");
+        if (!Check(GambleShop.LeverAndCards(out var cards, out var lever), "lever and cards found")) yield break;
+        Mark(FormattableString.Invariant(
+            $"cards x {cards.MinX:0}..{cards.MaxX:0}, y {cards.MinY:0}..{cards.MaxY:0}; lever x {lever.MinX:0}..{lever.MaxX:0}, y {lever.MinY:0}..{lever.MaxY:0}"));
+        Check(lever.MinX >= cards.MaxX - 4f, "lever is right of the rightmost card, not over it");
+        Check(lever.MinX - cards.MaxX < cards.Width * 0.15f, "lever is close to the rightmost card");
+        Check(lever.CentreY > cards.MinY && lever.CentreY < cards.MaxY, "lever is level with the cards");
+        Check(lever.Height > cards.Height * 0.5f && lever.Height < cards.Height * 1.05f, "lever is about as tall as the cards");
+        var rect = GambleShop.LeverRect!;
+        _leverPos = rect.anchoredPosition;
+        _leverScale = rect.localScale;
+    }
+
+    private static IEnumerator LeverStaysPut()
+    {
+        var panel = NetworkSingleton<StoreManager>.Instance?.storePanel;
+        var rect = GambleShop.LeverRect;
+        if (!Check(panel != null && rect != null && panel.activeImprovementCards.Count > 0, "shop and lever there")) yield break;
+        var card = panel!.activeImprovementCards[panel.activeImprovementCards.Count - 1];
+        var scale = card.transform.localScale;
+        card.transform.localScale = scale * 1.15f; // what hovering does to a card
+        yield return 0.4f;
+        var moved = (rect!.anchoredPosition - _leverPos).magnitude;
+        var grew = Math.Abs(rect.localScale.x - _leverScale.x);
+        card.transform.localScale = scale;
+        Check(moved < 1f && grew < 0.01f, FormattableString.Invariant($"lever didn't move ({moved:0.#}) or grow ({grew:0.###}) with a grown card"));
+    }
+
+    private static IEnumerator PullAndCheck(bool lever)
+    {
+        // the cards must have finished flying in (a pull skips cards still animating)
+        yield return (Func<bool>)(() => GambleShop.CanPull);
+        yield return 0.5f;
+        var before = GambleShop.PullsLeft;
+        var pulled = lever ? GambleShop.ClickLever() : GambleShop.PressKey();
+        if (!Check(pulled, lever ? "lever click starts a pull" : "key press starts a pull")) yield break;
+        yield return null;
+        Check(GambleShop.Spinning, "reels spinning");
+        Check(GambleShop.PullsLeft == before - 1, $"one pull spent ({before} -> {GambleShop.PullsLeft})");
+        var tag = lever ? "lever" : "key";
+        yield return 0.4f;
+        Capture(tag + "-spinning-early");
+        yield return 0.6f;
+        Capture(tag + "-spinning-late");
+        yield return (Func<bool>)(() => !GambleShop.Spinning);
+        yield return 0.1f;
+        Capture(tag + "-landed");
+        Check(GambleShop.Leftovers() == 0, $"no reel pieces left and every card shown again ({GambleShop.Leftovers()} left)");
+        Mark("toast: " + (GambleShop.LastToast ?? "(none)"));
+        CheckCards();
+    }
+
+    private static void CheckCards()
+    {
+        var panel = NetworkSingleton<StoreManager>.Instance?.storePanel;
+        if (!Check(panel != null && GambleShop.LastPull.Count > 0, $"{GambleShop.LastPull.Count} card(s) rolled")) return;
+        var shown = new Dictionary<IntPtr, StoreCard>();
+        var cards = panel!.activeImprovementCards;
+        for (var i = 0; i < cards.Count; i++)
+            if (cards[i] != null && cards[i].storeItem != null) shown[cards[i].storeItem.Pointer] = cards[i];
+
+        var n = 0;
+        foreach (var pull in GambleShop.LastPull)
+        {
+            n++;
+            var o = pull.Outcome;
+            var from = (pull.WasDud ? "dud " : "") + Names[Math.Clamp(pull.OldRarity, 0, 3)];
+            Mark($"card {n}: {from} -> {Names[Math.Clamp(o.Rarity, 0, 3)]} ({Gamble.LandingText(o)}, x{o.ValueMultiplier})");
+            Check(!shown.ContainsKey(pull.Old) || pull.Old == pull.Next, $"card {n}: old card gone");
+            if (!Check(shown.TryGetValue(pull.Next, out var card), $"card {n}: result card in the shop")) continue;
+            var rarity = GambleShop.GambleRarity(card.storeItem);
+            Check(rarity == o.Rarity, $"card {n}: shows {Names[Math.Clamp(rarity ?? 0, 0, 3)]}, rolled {Names[Math.Clamp(o.Rarity, 0, 3)]}");
+            bool fair;
+            if (pull.WasDud) fair = o.Won ? o.Rarity == 1 : o.Rarity == 0 && o.Dud;
+            else if (o.Won) fair = pull.OldRarity == 3 ? o.Rarity == 3 && o.ValueMultiplier > 1f : o.Rarity == pull.OldRarity + 1;
+            else fair = pull.OldRarity == 0 ? o.Rarity == 0 && o.Dud : o.Rarity == pull.OldRarity - 1;
+            Check(fair, $"card {n}: one rarity step (or the Legendary x1.5 / Common dud rule)");
+        }
+    }
+}

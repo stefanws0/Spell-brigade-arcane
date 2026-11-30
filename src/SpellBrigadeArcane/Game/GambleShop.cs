@@ -96,12 +96,12 @@ internal static class GambleShop
             EndMission();
             _missionId = id;
             _loadedDice = MissionBonuses.LoadedDiceActive;
-            Charges.Reset(MissionBonuses.GambleCharges);
+            Charges.Reset(ChargesThisMission());
             if (Charges.Left > 0)
                 ModLog.Info($"GambleShop: {Charges.Left} pull(s) this mission, Loaded Dice {(_loadedDice ? "on" : "off")}.");
         }
 
-        if (MissionBonuses.GambleCharges <= 0) return;
+        if (ChargesThisMission() <= 0) return;
 
         try
         {
@@ -167,7 +167,7 @@ internal static class GambleShop
     }
 
     /// <summary>The card's rarity (0-3) when it can be gambled (a stat card), else null.</summary>
-    private static int? GambleRarity(StoreItem item)
+    internal static int? GambleRarity(StoreItem item)
     {
         if (item.TryCast<SpellImprovementItem>() == null && item.TryCast<CharacterImprovementItem>() == null) return null;
         var improvement = item.TryCast<ImprovementItem>();
@@ -211,6 +211,89 @@ internal static class GambleShop
         return "cards: " + string.Join(", ", parts);
     }
 
+    /// <summary>The mission's pulls; a hands-free self-test (Test Kit) gets at least 3 so its steps can pull.</summary>
+    private static int ChargesThisMission() =>
+        KitSelfTest.Active ? Math.Max(MissionBonuses.GambleCharges, 3) : MissionBonuses.GambleCharges;
+
+    // ---- for the self-test steps (KitSelfTest) ----
+
+    /// <summary>One card of the last pull: the shop item it showed, the one it landed on, and the roll.</summary>
+    internal readonly record struct PulledCard(IntPtr Old, IntPtr Next, int OldRarity, bool WasDud, GambleOutcome Outcome);
+
+    internal static readonly List<PulledCard> LastPull = new();
+    internal static bool Spinning => _spinning;
+    internal static int PullsLeft => Charges.Left;
+    internal static bool LeverReady => _lever != null && _leverPlaced && _lever.activeSelf;
+    internal static RectTransform? LeverRect => _lever != null ? _lever.transform.TryCast<RectTransform>() : null;
+    internal static string? LastToast => _toast != null && _toast.gameObject.activeSelf ? _toast.text : null;
+
+    /// <summary>Clicks the lever's button as a player would (false when it can't be clicked).</summary>
+    internal static bool ClickLever()
+    {
+        if (_leverButton == null || !_leverButton.interactable || _lever == null || !_lever.activeInHierarchy) return false;
+        _leverButton.onClick.Invoke();
+        return true;
+    }
+
+    /// <summary>A pull could start now (not spinning, a pull left, a stat card that has finished flying in).</summary>
+    internal static bool CanPull
+    {
+        get
+        {
+            var panel = NetworkSingleton<StoreManager>.Instance?.storePanel;
+            return panel != null && !_spinning && Charges.Left > 0 && AnyGambleable(panel);
+        }
+    }
+
+    /// <summary>What the key does (G by default) when pressed: a pull if one can happen.</summary>
+    internal static bool PressKey()
+    {
+        var panel = NetworkSingleton<StoreManager>.Instance?.storePanel;
+        if (panel == null || _spinning || Charges.Left <= 0 || !AnyGambleable(panel)) return false;
+        Pull();
+        return true;
+    }
+
+    /// <summary>The cards' drawn box and the lever's box, both in the panel's space (for the placement check).</summary>
+    internal static bool LeverAndCards(out UiBox cards, out UiBox lever)
+    {
+        cards = default;
+        lever = default;
+        var panel = NetworkSingleton<StoreManager>.Instance?.storePanel;
+        var rect = LeverRect;
+        if (panel == null || rect == null) return false;
+        var reference = ReferenceCardSize(panel);
+        var list = panel.activeImprovementCards;
+        float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+        for (var i = 0; list != null && i < list.Count; i++)
+        {
+            if (list[i] == null || !list[i].gameObject.activeInHierarchy) continue;
+            var b = CardBoxIn(panel.transform, list[i], reference);
+            if (b.Height < 50f) continue;
+            minX = Math.Min(minX, b.MinX);
+            minY = Math.Min(minY, b.MinY);
+            maxX = Math.Max(maxX, b.MaxX);
+            maxY = Math.Max(maxY, b.MaxY);
+        }
+
+        if (maxX < minX) return false;
+        cards = new UiBox(minX, minY, maxX, maxY);
+        lever = RectIn(panel.transform, rect);
+        return true;
+    }
+
+    /// <summary>Reel overlays or hidden card parts still left over (should be none once every reel has landed).</summary>
+    internal static int Leftovers()
+    {
+        var panel = NetworkSingleton<StoreManager>.Instance?.storePanel;
+        if (panel == null) return 0;
+        var count = 0;
+        foreach (var t in panel.GetComponentsInChildren<Transform>(true))
+            if (t != null && (t.name == "ARC_GambleReel" || t.name == "ARC_ReelFace")) count++;
+        foreach (var reel in Reels) count += reel.Hidden.Count;
+        return count;
+    }
+
     private static void Pull()
     {
         ModLog.InfoOnce("gamble-first-pull-call", "GambleShop: first pull (lever click or key).");
@@ -239,6 +322,7 @@ internal static class GambleShop
 
         Reels.Clear();
         Outcomes.Clear();
+        LastPull.Clear();
         var cards = panel.activeImprovementCards;
         var order = 0;
         for (var i = 0; cards != null && i < cards.Count; i++)
@@ -263,6 +347,7 @@ internal static class GambleShop
             if (card.button != null) card.button.interactable = false; // no picking a card mid-spin
             Reels.Add(reel);
             Outcomes.Add(outcome);
+            LastPull.Add(new PulledCard(old.Pointer, next.Pointer, rarity, dud, outcome));
             var nextItem = next.TryCast<ImprovementItem>()!;
             ModLog.Info(FormattableString.Invariant(
                 $"GambleShop: {item.Stat} {item.Rarity}{(dud ? " (dud)" : "")} {item.Value:0.###} -> {(outcome.Won ? "won" : "lost")}: {nextItem.Rarity} {nextItem.Value:0.###}."));

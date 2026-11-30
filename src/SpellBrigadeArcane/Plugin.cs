@@ -6,6 +6,7 @@ using HarmonyLib;
 
 /// <summary>BepInEx entry point: sets up logging and config and injects <see cref="ArcaneRunner"/>.</summary>
 [BepInPlugin(Guid, Name, Version)]
+[BepInDependency("com.stefanws0.spellbrigadetestkit", BepInDependency.DependencyFlags.SoftDependency)]
 public class Plugin : BasePlugin
 {
     public const string Guid = "com.stefanws0.spellbrigadearcane";
@@ -23,6 +24,7 @@ public class Plugin : BasePlugin
         ModConfig.Init(Config);
         ModLog.Step("Load: registering ArcaneRunner");
         ArcaneRunner.Instance = AddComponent<ArcaneRunner>();
+        Game.KitSelfTest.Register(); // Gamble's steps for the Test Kit's hands-free self-test, when the kit is there
         ModLog.Step("Load: done");
         ModLog.Info($"{Name} {Version} loaded. Scan: {(ModConfig.Scan.Value ? "ON" : "off")}.");
     }
