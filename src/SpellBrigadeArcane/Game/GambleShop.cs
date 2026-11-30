@@ -177,7 +177,7 @@ internal static class GambleShop
         if (_leverButton != null) _leverButton.interactable = canPull;
         if (_leverLabel != null)
         {
-            var text = Gamble.LeverText(Charges.Left, _keyName).Replace(") [", ")\n[");
+            var text = Gamble.LeverCaption(Charges.Left, _keyName);
             if (_leverLabel.text != text) _leverLabel.text = text;
         }
 
@@ -313,6 +313,82 @@ internal static class GambleShop
         return true;
     }
 
+    /// <summary>
+    /// What a player could wrongly see mid-spin: drawn parts of the real cards under spinning reels (should be 0), reel
+    /// face parts reaching outside their window that are not clipped by it (should be 0), and nested Canvases on the
+    /// faces (they escape the clipping; should be 0).
+    /// </summary>
+    internal static (int CardShowing, int Unclipped, int Canvases, string Example) SpinAudit()
+    {
+        int showing = 0, unclipped = 0, canvases = 0;
+        var example = "";
+        foreach (var reel in Reels)
+        {
+            if (reel.Landed || reel.Card == null || reel.Window == null) continue;
+            var cardT = reel.Card.transform;
+            foreach (var g in reel.Card.GetComponentsInChildren<Graphic>(false))
+            {
+                // strict: any switched-on part counts, whatever its fade (fades are what let texts through before)
+                if (g == null || !g.enabled || UnderReel(g.transform, cardT)) continue;
+                showing++;
+                if (example.Length == 0) example = $"card part on: {g.name} (alpha {g.color.a * EffectiveAlpha(g.transform):0.00})";
+            }
+
+            var window = RectIn(reel.Window.transform, reel.Window);
+            foreach (var face in reel.Faces.Values)
+            {
+                if (face == null || !face.gameObject.activeInHierarchy) continue;
+                canvases += face.GetComponentsInChildren<Canvas>(true).Length;
+                foreach (var g in face.GetComponentsInChildren<Graphic>(false))
+                {
+                    if (g == null || !g.enabled || g.color.a < 0.02f) continue;
+                    var b = RectIn(reel.Window.transform, g.rectTransform);
+                    var outside = b.MinX < window.MinX - 1f || b.MaxX > window.MaxX + 1f || b.MinY < window.MinY - 1f || b.MaxY > window.MaxY + 1f;
+                    if (!outside) continue;
+                    bool clipped;
+                    try
+                    {
+                        clipped = g.canvasRenderer.hasRectClipping || g.canvasRenderer.cull;
+                    }
+                    catch
+                    {
+                        clipped = true; // can't tell in this build
+                    }
+
+                    if (clipped) continue;
+                    unclipped++;
+                    if (example.Length == 0) example = "unclipped face part: " + g.name;
+                }
+            }
+        }
+
+        return (showing, unclipped, canvases, example);
+    }
+
+    private static float EffectiveAlpha(Transform t)
+    {
+        var a = 1f;
+        for (var p = t; p != null; p = p.parent)
+        {
+            var group = p.GetComponent<CanvasGroup>();
+            if (group == null) continue;
+            a *= group.alpha;
+            if (group.ignoreParentGroups) break;
+        }
+
+        return a;
+    }
+
+    /// <summary>Texts on the lever itself (should be none; the caption hangs under it).</summary>
+    internal static int TextsOnLever()
+    {
+        if (_lever == null) return 0;
+        var n = 0;
+        foreach (var t in _lever.GetComponentsInChildren<TMP_Text>(false))
+            if (t != null && t.name != "ARC_LeverCaption" && t != _toast && t.text.Length > 0) n++;
+        return n;
+    }
+
     /// <summary>Reel overlays or hidden card parts still left over (should be none once every reel has landed).</summary>
     internal static int Leftovers()
     {
@@ -410,6 +486,8 @@ internal static class GambleShop
             HideTooltips(reel.Card);
             foreach (var hidden in reel.Hidden)
                 if (hidden.Group != null && hidden.Group.alpha != 0f) hidden.Group.alpha = 0f; // the card's own animations may fade it back in
+            foreach (var graphic in reel.HiddenGraphics)
+                if (graphic != null && graphic.enabled) graphic.enabled = false;
             PlaceFaces(reel, Gamble.ReelPosition(elapsed, reel.StopAt, Gamble.ReelCells));
 
             if (elapsed < reel.StopAt + 0.15f)
@@ -711,17 +789,27 @@ internal static class GambleShop
                 group.alpha = 0f;
             }
 
-            var own = reel.Card.GetComponent<Graphic>();
-            if (own != null && own.enabled)
+            // Every image and text of the real card is switched off too: a CanvasGroup fade alone let card texts show
+            // through the reel (texts the game re-fades, or under groups that ignore their parents).
+            foreach (var graphic in reel.Card.GetComponentsInChildren<Graphic>(true))
             {
-                own.enabled = false;
-                reel.HiddenGraphics.Add(own);
+                if (graphic == null || !graphic.enabled || UnderReel(graphic.transform, t)) continue;
+                graphic.enabled = false;
+                reel.HiddenGraphics.Add(graphic);
             }
         }
         catch (Exception ex)
         {
             ModLog.WarnOnce("gamble-hide", $"GambleShop: can't hide the card under its reel ({ex.Message}).");
         }
+    }
+
+    /// <summary>True when <paramref name="t"/> is one of our ARC_ objects (or under one) below <paramref name="card"/>.</summary>
+    private static bool UnderReel(Transform t, Transform card)
+    {
+        for (var p = t; p != null && p != card; p = p.parent)
+            if (p.name.StartsWith("ARC_", StringComparison.Ordinal)) return true;
+        return false;
     }
 
     private static void ShowCard(Reel reel)
@@ -917,15 +1005,15 @@ internal static class GambleShop
         Handlers.Add(handler);
         button.onClick.AddListener(handler);
 
-        var label = Text(FontSource(panel), root.transform, "PULL", 28f, new Color(0.95f, 0.95f, 0.97f));
-        label.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
-        label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-        label.rectTransform.sizeDelta = new Vector2(Frames.Count > 0 ? 112f : 124f, Frames.Count > 0 ? 46f : 64f);
-        label.rectTransform.anchoredPosition = Art(100f, Frames.Count > 0 ? 389f : 376f);
+        // Nothing is written on the lever itself (Stefan, 30 Nov): pulls left and the key go in a caption under it.
+        var label = Text(FontSource(panel), root.transform, "", 30f, new Color(0.95f, 0.95f, 0.97f));
+        label.name = "ARC_LeverCaption";
+        label.rectTransform.anchorMin = new Vector2(0.5f, 0f);
+        label.rectTransform.anchorMax = new Vector2(0.5f, 0f);
+        label.rectTransform.pivot = new Vector2(0.5f, 1f);
+        label.rectTransform.sizeDelta = new Vector2(420f, 44f);
+        label.rectTransform.anchoredPosition = new Vector2(0f, -10f);
         label.enableWordWrapping = false;
-        label.enableAutoSizing = true;
-        label.fontSizeMin = 14f;
-        label.fontSizeMax = 26f;
         label.outlineWidth = 0.2f;
         label.outlineColor = new Color32(10, 10, 14, 255);
         _lever = root;
@@ -1226,15 +1314,15 @@ internal static class GambleShop
         if (panel == null) return;
         if (_toast == null)
         {
-            // Under the lever (it says what the pull did), clear of the shop's title and the cards' texts.
+            // Above the lever (it says what the pull did), clear of the shop's title and the cards' texts.
             var underLever = _lever != null;
             var text = Text(FontSource(panel), underLever ? _lever!.transform : panel.transform, "", underLever ? 34f : 44f, Color.white);
             var rect = text.rectTransform;
-            rect.anchorMin = underLever ? new Vector2(0.5f, 0f) : new Vector2(0.5f, 0.84f);
+            rect.anchorMin = underLever ? new Vector2(0.5f, 1f) : new Vector2(0.5f, 0.84f);
             rect.anchorMax = rect.anchorMin;
-            rect.pivot = underLever ? new Vector2(0.5f, 1f) : new Vector2(0.5f, 0.5f);
+            rect.pivot = underLever ? new Vector2(0.5f, 0f) : new Vector2(0.5f, 0.5f);
             rect.sizeDelta = underLever ? new Vector2(700f, 60f) : new Vector2(1000f, 80f);
-            rect.anchoredPosition = underLever ? new Vector2(0f, -14f) : Vector2.zero;
+            rect.anchoredPosition = underLever ? new Vector2(0f, 14f) : Vector2.zero;
             text.enableWordWrapping = false;
             text.outlineWidth = 0.2f;
             text.outlineColor = new Color32(20, 10, 30, 255);

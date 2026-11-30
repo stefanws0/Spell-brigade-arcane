@@ -124,6 +124,10 @@ public static class Gamble
     public static string LeverText(int left, string key) =>
         left > 0 ? $"PULL ({left}){(key.Length > 0 ? $" [{key}]" : "")}" : "No pulls left";
 
+    /// <summary>The caption under the lever: "5 PULLS LEFT  [G]", "1 PULL LEFT", "NO PULLS LEFT".</summary>
+    public static string LeverCaption(int left, string key) =>
+        left <= 0 ? "NO PULLS LEFT" : $"{left} PULL{(left == 1 ? "" : "S")} LEFT{(key.Length > 0 ? $"  [{key}]" : "")}";
+
     /// <summary>A reel cell's caption for the landing: "UP", "DOWN", "x1.5" or "DUD".</summary>
     public static string LandingText(GambleOutcome o) =>
         o.Dud ? "DUD" : o.Won ? (o.ValueMultiplier > 1f ? "x1.5" : "UP") : "DOWN";

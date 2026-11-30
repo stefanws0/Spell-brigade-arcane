@@ -112,13 +112,40 @@ internal static class KitSelfTest
         Check(GambleShop.Spinning, "reels spinning");
         Check(GambleShop.PullsLeft == before - 1, $"one pull spent ({before} -> {GambleShop.PullsLeft})");
         var tag = lever ? "lever" : "key";
-        yield return 0.4f;
-        Capture(tag + "-spinning-early");
-        yield return 0.6f;
-        Capture(tag + "-spinning-late");
-        yield return 1.2f;
-        Capture(tag + "-first-landed"); // 2.2 s: the left reel has landed, the others still spin
-        yield return (Func<bool>)(() => !GambleShop.Spinning);
+        // Watch the whole spin every frame: the real card must stay invisible under its reel and every face part
+        // outside the window must be clipped. Shots at 0.4 s, 1.0 s and 2.2 s (left reel landed, others spinning).
+        var start = Time.unscaledTime;
+        var shots = new[] { (0.4f, "-spinning-early"), (1.0f, "-spinning-late"), (2.2f, "-first-landed") };
+        var next = 0;
+        int frames = 0, badFrames = 0, maxShowing = 0, maxUnclipped = 0, maxCanvases = 0;
+        var example = "";
+        while (GambleShop.Spinning && Time.unscaledTime - start < 20f)
+        {
+            var audit = GambleShop.SpinAudit();
+            frames++;
+            if (audit.CardShowing > 0 || audit.Unclipped > 0 || audit.Canvases > 0)
+            {
+                badFrames++;
+                if (example.Length == 0) example = audit.Example;
+            }
+
+            maxShowing = Math.Max(maxShowing, audit.CardShowing);
+            maxUnclipped = Math.Max(maxUnclipped, audit.Unclipped);
+            maxCanvases = Math.Max(maxCanvases, audit.Canvases);
+            if (next < shots.Length && Time.unscaledTime - start >= shots[next].Item1)
+            {
+                Capture(tag + shots[next].Item2);
+                next++;
+            }
+
+            yield return null;
+        }
+
+        Mark($"spin watched over {frames} frames; {badFrames} with something wrong{(example.Length > 0 ? " (first: " + example + ")" : "")}");
+        Check(maxShowing == 0, $"real card hidden under its reel the whole spin (max {maxShowing} card parts showing)");
+        Check(maxUnclipped == 0, $"reel faces clipped to the card window the whole spin (max {maxUnclipped} parts outside)");
+        Check(maxCanvases == 0, $"no nested Canvas on the reel faces (max {maxCanvases})");
+        Check(GambleShop.TextsOnLever() == 0, $"no text on the lever itself ({GambleShop.TextsOnLever()})");
         yield return 0.1f;
         Capture(tag + "-landed");
         Check(GambleShop.Leftovers() == 0, $"no reel pieces left and every card shown again ({GambleShop.Leftovers()} left)");

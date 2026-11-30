@@ -160,6 +160,14 @@ public class GambleTests
     }
 
     [Fact]
+    public void LeverCaption_ShowsPullsLeftAndKey()
+    {
+        Assert.Equal("3 PULLS LEFT  [G]", Gamble.LeverCaption(3, "G"));
+        Assert.Equal("1 PULL LEFT", Gamble.LeverCaption(1, ""));
+        Assert.Equal("NO PULLS LEFT", Gamble.LeverCaption(0, "G"));
+    }
+
+    [Fact]
     public void LeverText_ShowsPullsLeftAndKey()
     {
         Assert.Equal("PULL (3) [G]", Gamble.LeverText(3, "G"));
