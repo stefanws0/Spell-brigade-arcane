@@ -597,7 +597,7 @@ internal static class GambleShop
         var ball = ArtImage(root.transform, "ARC_LeverBall", IconSprites.Named("lever_ball.png") ?? Circle(), new Vector2(96f, 96f),
             new Color(0.8f, 0.15f, 0.15f), new Vector2(0.5f, 0.5f));
 
-        var label = Text(panel, root.transform, "PULL", 28f, new Color(1f, 0.88f, 0.45f));
+        var label = Text(panel, root.transform, "PULL", 28f, new Color(0.95f, 0.95f, 0.97f));
         label.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
         label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
         label.rectTransform.sizeDelta = new Vector2(124f, 80f);
@@ -607,7 +607,7 @@ internal static class GambleShop
         label.fontSizeMin = 16f;
         label.fontSizeMax = 28f;
         label.outlineWidth = 0.2f;
-        label.outlineColor = new Color32(40, 10, 10, 255);
+        label.outlineColor = new Color32(10, 10, 14, 255);
 
         _lever = root;
         _leverButton = button;

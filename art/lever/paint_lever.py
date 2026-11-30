@@ -7,9 +7,11 @@ S = 4
 out = sys.argv[1] if len(sys.argv) > 1 else "."
 random.seed(7)
 
-WINE, WINE_D, WINE_L = (112, 48, 80), (70, 26, 50), (150, 72, 104)
-GOLD, GOLD_D, GOLD_L, GOLD_S = (240, 208, 80), (208, 144, 48), (252, 232, 150), (150, 90, 30)
-INK = (34, 16, 30)
+# The shop's own look: dark slate stone frames with a thin white line inside, near-black panels.
+WINE, WINE_D, WINE_L = (34, 33, 40), (22, 21, 27), (52, 50, 60)          # panel (name kept: was wine)
+GOLD, GOLD_D, GOLD_L, GOLD_S = (78, 76, 88), (56, 54, 64), (120, 118, 132), (30, 29, 36)  # stone frame
+LINE = (236, 238, 244)
+INK = (12, 11, 15)
 
 def rr(d, box, r, fill):
     d.rounded_rectangle([v * S for v in box], radius=r * S, fill=fill)
@@ -47,6 +49,7 @@ def base():
     rr(d, (14, 13, W - 20, 40), 18, GOLD_L)  # top light band
     rr(d, (14, 18, W - 18, H - 21), 24, GOLD)
     # wine panel
+    rr(d, (21, 23, W - 25, H - 29), 20, LINE)
     rr(d, (24, 26, W - 28, H - 32), 18, WINE_D)
     rr(d, (27, 29, W - 31, H - 36), 16, WINE)
     mask = Image.new("L", img.size, 0)
@@ -70,7 +73,7 @@ def base():
     # plaque for the label
     rr(d, (30, 330, W - 34, H - 44), 12, GOLD_S)
     rr(d, (32, 330, W - 36, H - 47), 11, GOLD_D)
-    rr(d, (36, 334, W - 40, H - 51), 9, (52, 20, 40))
+    rr(d, (36, 334, W - 40, H - 51), 9, (18, 17, 22))
     # rivets
     for x, y in ((30, 34), (W - 36, 34), (30, H - 42), (W - 36, H - 42)):
         d.ellipse([(x - 6) * S, (y - 6) * S, (x + 6) * S, (y + 6) * S], fill=GOLD_S)
@@ -85,7 +88,7 @@ def hub():
     c = R * S
     def circ(r, fill, dx=0, dy=0):
         d.ellipse([c - r * S + dx * S, c - r * S + dy * S, c + r * S + dx * S, c + r * S + dy * S], fill=fill)
-    circ(38, GOLD_S); circ(35, GOLD_D); circ(33, GOLD, 0, -2); circ(22, GOLD_D); circ(20, GOLD_S, 0, 1); circ(18, (60, 28, 44))
+    circ(38, GOLD_S); circ(35, GOLD_D); circ(33, GOLD, 0, -2); circ(22, GOLD_D); circ(20, GOLD_S, 0, 1); circ(18, (16, 15, 20))
     d.arc([c - 30 * S, c - 31 * S, c + 30 * S, c + 27 * S], 200, 320, fill=GOLD_L, width=4 * S)
     return img.resize((2 * R, 2 * R), Image.LANCZOS)
 
@@ -111,9 +114,11 @@ def ball():
     R = 42
     def circ(r, fill, dx=0, dy=0):
         d.ellipse([(cx - r + dx) * S, (by - r + dy) * S, (cx + r + dx) * S, (by + r + dy) * S], fill=fill)
-    circ(R, (90, 14, 22)); circ(R - 3, (168, 32, 36), 0, -1); circ(R - 9, (200, 48, 44), -3, -5)
-    circ(12, (236, 120, 96), -14, -16); circ(6, (252, 214, 190), -16, -19)
-    d.arc([(cx - R + 5) * S, (by - R + 5) * S, (cx + R - 5) * S, (by + R - 5) * S], 20, 110, fill=(110, 18, 26), width=5 * S)
+    # a gold orb like the card icons: dark outline, white rim line, painted gold, soft highlight
+    circ(R, (20, 18, 24)); circ(R - 3, LINE); circ(R - 6, (150, 96, 24)); circ(R - 8, (222, 168, 44), 0, -1)
+    circ(R - 15, (244, 204, 84), -3, -5)
+    circ(11, (252, 234, 160), -13, -15); circ(5, (255, 252, 236), -15, -18)
+    d.arc([(cx - R + 9) * S, (by - R + 9) * S, (cx + R - 9) * S, (by + R - 9) * S], 20, 110, fill=(170, 108, 28), width=5 * S)
     return img.resize((W, H), Image.LANCZOS)
 
 base().save(f"{out}/lever_base.png")
