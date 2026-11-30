@@ -1128,7 +1128,7 @@ internal static class GambleShop
             if (!reel.Faces.TryGetValue(key, out var face) || face == null || shown.Contains(key)) continue;
             var leaving = cell == top;
             var height = leaving ? 1f - f : f; // share of the window this face takes
-            if (height < 0.01f) continue;
+            if (height < 0.08f) continue; // a nearly flat face only reads as a dark line under the card
             shown.Add(key);
             var h = reel.ContentHeight;
             // where the face's drawn centre goes: the leaving one sits on the bottom edge, the coming one on the top
@@ -1431,7 +1431,7 @@ internal static class GambleShop
             var scale = t < 0.07f ? 0.25f + 1.05f * EaseOutCubic(t / 0.07f) : t < 0.2f ? 1.3f - 0.3f * EaseOutCubic((t - 0.07f) / 0.13f) : 1f;
             var win = pop.Kind <= 1;
             var drift = t < 0.55f ? 0f : EaseInCubic((t - 0.55f) / 0.45f);
-            var y = win ? 150f * drift : -30f * EaseOutCubic(Math.Max(0f, (t - 0.15f) / 0.85f));
+            var y = win ? 60f * drift : -30f * EaseOutCubic(Math.Max(0f, (t - 0.15f) / 0.85f));
             var x = pop.Kind == 3 ? 16f * (float)Math.Sin(t * 60f) * Math.Max(0f, 1f - t * 3f) : 0f; // a dud rattles
             var tilt = win ? 0f : -7f * EaseOutCubic(Math.Min(1f, t / 0.4f));
             if (pop.Kind == 1) scale *= 1f + 0.06f * (float)Math.Sin(t * 28f) * Math.Max(0f, 1f - t); // the jackpot throbs
