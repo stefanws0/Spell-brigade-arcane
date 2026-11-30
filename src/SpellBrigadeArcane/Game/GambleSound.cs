@@ -36,6 +36,7 @@ internal static class GambleSound
         if (Volume <= 0f || volume <= 0f) return;
         try
         {
+            CheckSystem();
             if (!TryGet(name, out var sound)) return;
             var result = RuntimeManager.CoreSystem.playSound(sound, Group(), true, out var channel);
             if (result != RESULT.OK)
@@ -176,6 +177,25 @@ internal static class GambleSound
             }
         }
 
+        _busTried = false;
+        _hasBus = false;
+        _hasGroup = false;
+    }
+
+    private static IntPtr _system;
+
+    /// <summary>
+    /// Sounds and the bus belong to one FMOD system: if the game re-creates it (an audio device or settings change), the
+    /// cached handles are stale, so they are forgotten (not released: their system is gone) and made again.
+    /// </summary>
+    private static void CheckSystem()
+    {
+        var now = RuntimeManager.CoreSystem.handle;
+        if (now == _system) return;
+        if (_system != IntPtr.Zero) ModLog.Info("GambleSound: the game's FMOD system changed; reloading the slot sounds.");
+        _system = now;
+        Loaded.Clear();
+        Missing.Clear();
         _busTried = false;
         _hasBus = false;
         _hasGroup = false;
