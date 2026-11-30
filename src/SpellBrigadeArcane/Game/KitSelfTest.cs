@@ -116,6 +116,8 @@ internal static class KitSelfTest
         Capture(tag + "-spinning-early");
         yield return 0.6f;
         Capture(tag + "-spinning-late");
+        yield return 1.2f;
+        Capture(tag + "-first-landed"); // 2.2 s: the left reel has landed, the others still spin
         yield return (Func<bool>)(() => !GambleShop.Spinning);
         yield return 0.1f;
         Capture(tag + "-landed");

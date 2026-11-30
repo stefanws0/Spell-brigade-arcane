@@ -77,6 +77,36 @@ internal static class GambleShop
         public bool Landed;
     }
 
+    /// <summary>Landed reels' result faces, kept over the new card until it has finished flying in (or 1.5 s).</summary>
+    private static readonly List<(GameObject Overlay, IntPtr Item, float Since)> Lingering = new();
+
+    private static void UpdateLingering(StorePanel panel, float now)
+    {
+        for (var i = Lingering.Count - 1; i >= 0; i--)
+        {
+            var (overlay, item, since) = Lingering[i];
+            var done = overlay == null || now - since > 1.5f;
+            if (!done && now - since > 0.1f)
+            {
+                var cards = panel.activeImprovementCards;
+                for (var c = 0; cards != null && c < cards.Count; c++)
+                    if (cards[c] != null && cards[c].storeItem != null && cards[c].storeItem.Pointer == item && cards[c].HasSpawnAnimationFinished)
+                        done = true;
+            }
+
+            if (!done) continue;
+            if (overlay != null) Object.Destroy(overlay);
+            Lingering.RemoveAt(i);
+        }
+    }
+
+    private static void ClearLingering()
+    {
+        foreach (var (overlay, _, _) in Lingering)
+            if (overlay != null) Object.Destroy(overlay);
+        Lingering.Clear();
+    }
+
     private const int StartFace = -1;
     private const int ResultFace = -2;
 
@@ -140,6 +170,7 @@ internal static class GambleShop
         PlaceLever(panel!);
         AnimatePops(now);
         if (_spinning) Spin(manager!, panel!, now);
+        UpdateLingering(panel!, now);
 
         if (!_spinning) AnimateLever(99f);
         var canPull = !_spinning && Charges.Left > 0 && AnyGambleable(panel!);
@@ -221,7 +252,7 @@ internal static class GambleShop
     internal readonly record struct PulledCard(IntPtr Old, IntPtr Next, int OldRarity, bool WasDud, GambleOutcome Outcome);
 
     internal static readonly List<PulledCard> LastPull = new();
-    internal static bool Spinning => _spinning;
+    internal static bool Spinning => _spinning || Lingering.Count > 0;
     internal static int PullsLeft => Charges.Left;
     internal static bool LeverReady => _lever != null && _leverPlaced && _lever.activeSelf;
     internal static RectTransform? LeverRect => _lever != null ? _lever.transform.TryCast<RectTransform>() : null;
@@ -291,6 +322,7 @@ internal static class GambleShop
         foreach (var t in panel.GetComponentsInChildren<Transform>(true))
             if (t != null && (t.name == "ARC_GambleReel" || t.name == "ARC_ReelFace")) count++;
         foreach (var reel in Reels) count += reel.Hidden.Count;
+        count += Lingering.Count;
         return count;
     }
 
@@ -388,11 +420,23 @@ internal static class GambleShop
 
             reel.Landed = true;
             GambleCapture.Shot("landed" + Reels.IndexOf(reel));
-            LandingPop(panel, reel);
+            PlaceFaces(reel, reel.Strip.Length - 1); // exactly on the result
+            var swap = panel.isOpen && !panel.HasChosenCard;
+            if (swap && reel.Overlay != null)
+            {
+                // The new card plays the game's fly-in when it is added; the result face stays over its place (on
+                // the panel, since the old card goes) until the new card has landed, so the card never blinks out.
+                reel.Overlay.transform.SetParent(panel.transform, true);
+                reel.Overlay.transform.SetAsLastSibling();
+                Lingering.Add((reel.Overlay, reel.Next.Pointer, now));
+                reel.Overlay = null;
+            }
+
+            LandingPop(panel, reel); // after the overlay moved to the panel, so the text draws over the face
             ShowCard(reel);
             if (reel.Overlay != null) Object.Destroy(reel.Overlay);
             reel.Overlay = null;
-            if (panel.isOpen && !panel.HasChosenCard) Swap(manager, panel, reel.Old, reel.Next);
+            if (swap) Swap(manager, panel, reel.Old, reel.Next);
         }
 
         GambleCapture.During(elapsed);
@@ -768,6 +812,11 @@ internal static class GambleShop
             if (t != null && t != copy.transform && t.name.IndexOf("tooltip", StringComparison.OrdinalIgnoreCase) >= 0) t.gameObject.SetActive(false);
 
         foreach (var animator in copy.GetComponentsInChildren<Animator>(true)) Object.DestroyImmediate(animator);
+        // A nested Canvas (the shop cards carry one for their hover sorting) is not clipped by the reel's RectMask2D:
+        // the faces would show outside the window. Without it they draw in the shop's canvas and are clipped.
+        var canvases = copy.GetComponentsInChildren<Canvas>(true);
+        ModLog.InfoOnce("gamble-face-canvas", $"GambleShop: reel face copies had {canvases.Length} nested Canvas(es); removed.");
+        foreach (var canvas in canvases) Object.DestroyImmediate(canvas);
         foreach (var group in copy.GetComponentsInChildren<CanvasGroup>(true))
         {
             group.alpha = 1f;
@@ -1177,11 +1226,16 @@ internal static class GambleShop
         if (panel == null) return;
         if (_toast == null)
         {
-            var text = Text(FontSource(panel), panel.transform, "", 44f, Color.white);
+            // Under the lever (it says what the pull did), clear of the shop's title and the cards' texts.
+            var underLever = _lever != null;
+            var text = Text(FontSource(panel), underLever ? _lever!.transform : panel.transform, "", underLever ? 34f : 44f, Color.white);
             var rect = text.rectTransform;
-            rect.anchorMin = new Vector2(0.5f, 0.84f);
-            rect.anchorMax = new Vector2(0.5f, 0.84f);
-            rect.sizeDelta = new Vector2(1000f, 80f);
+            rect.anchorMin = underLever ? new Vector2(0.5f, 0f) : new Vector2(0.5f, 0.84f);
+            rect.anchorMax = rect.anchorMin;
+            rect.pivot = underLever ? new Vector2(0.5f, 1f) : new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = underLever ? new Vector2(700f, 60f) : new Vector2(1000f, 80f);
+            rect.anchoredPosition = underLever ? new Vector2(0f, -14f) : Vector2.zero;
+            text.enableWordWrapping = false;
             text.outlineWidth = 0.2f;
             text.outlineColor = new Color32(20, 10, 30, 255);
             _toast = text;
@@ -1234,6 +1288,7 @@ internal static class GambleShop
         }
 
         Reels.Clear();
+        ClearLingering();
         _leverPlaced = false;
         _leverShownAt = 0f;
         foreach (var pop in Pops)
