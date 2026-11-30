@@ -76,6 +76,12 @@ internal static class KitSelfTest
         yield return (Func<bool>)(() => GambleShop.LeverReady);
         yield return 0.5f;
         Capture("shop-with-lever");
+        // 0.6.0 sells only Collector and Gamble in tier 7: Taskmaster and Minionmancer are locked and give nothing
+        Check(ArcaneState.Def(ArcaneId.Minionmancer).ComingSoon && ArcaneState.Def(ArcaneId.Taskmaster).ComingSoon,
+            "Taskmaster and Minionmancer are locked (coming soon)");
+        Check(MissionBonuses.MinionDamagePercent == 0f && !MissionBonuses.BloodthirstActive,
+            FormattableString.Invariant($"locked Minionmancer gives nothing (minion Damage +{MissionBonuses.MinionDamagePercent:0.#}%, Bloodthirst {MissionBonuses.BloodthirstActive})"));
+        Check(MissionBonuses.CollectorActive && MissionBonuses.GambleCharges > 0, "Collector and Gamble still work");
         if (!Check(GambleShop.LeverAndCards(out var cards, out var lever), "lever and cards found")) yield break;
         Mark(FormattableString.Invariant(
             $"cards x {cards.MinX:0}..{cards.MaxX:0}, y {cards.MinY:0}..{cards.MaxY:0}; lever x {lever.MinX:0}..{lever.MaxX:0}, y {lever.MinY:0}..{lever.MaxY:0}"));

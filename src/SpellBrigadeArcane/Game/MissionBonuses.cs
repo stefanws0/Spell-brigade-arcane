@@ -117,7 +117,9 @@ internal static class MissionBonuses
             return true;
         }
 
-        var levelOf = LevelSource();
+        // a "coming soon" enchantment gives nothing, even with levels in the save or set by TestLevels: it is locked
+        var rawLevelOf = LevelSource();
+        Func<ArcaneId, int> levelOf = id => ArcaneState.Def(id).ComingSoon ? 0 : rawLevelOf(id);
         var bonuses = RunBonuses.ForLevels(ArcaneState.Defs, levelOf);
         _spellBonuses = bonuses.Where(b => b.Target == BonusTarget.EverySpell).ToList();
         _prism = ArcaneState.Def(ArcaneId.Attunement).HasMastery(levelOf(ArcaneId.Attunement)) ? new PrismTracker() : null;

@@ -161,7 +161,7 @@ public static class Catalog
             "Taskmaster",
             "Every side objective gets its own helper. <i>Coming soon.</i>",
             maxLevel, new StatGain("TaskmasterProgress", 25f, "Objective Progress", isGameStat: false)),
-        new EnchantmentDef(ArcaneId.Minionmancer, SeventhTier, false, "Minionmancer",
+        new EnchantmentDef(ArcaneId.Minionmancer, SeventhTier, true, "Minionmancer", // locked for 0.6.0 (Stefan, 30 Nov): first release is Collector + Gamble
             "Your <b>summons and turrets</b> deal more Damage.",
             "Bloodthirst",
             FormattableString.Invariant($"Each kill makes that summon or turret <b>{TierSeven.PerStack * 100f:0}% bigger and stronger</b>, up to {TierSeven.MaxStacks} times, until it expires."),
