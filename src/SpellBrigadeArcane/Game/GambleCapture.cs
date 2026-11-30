@@ -32,6 +32,18 @@ internal static class GambleCapture
         Shot("pull");
     }
 
+    private static int _shopShots;
+
+    /// <summary>One screenshot of the open shop with the lever (the first 2 shops of a session).</summary>
+    public static void ShopShot()
+    {
+        if (!ModConfig.GambleCaptures.Value || _shopShots >= 2 || ArcaneRunner.Instance == null) return;
+        _shopShots++;
+        var dir = Path.Combine(Paths.BepInExRootPath, "ArcaneCaptures");
+        var file = Path.Combine(dir, $"gamble_{DateTime.Now:HHmmss}_shop{_shopShots}.jpg");
+        ArcaneRunner.Instance.StartCoroutine(Capture(dir, file).WrapToIl2Cpp());
+    }
+
     public static void During(float elapsed)
     {
         if (!_active || elapsed < (_nextDuring + 1) * Every) return;

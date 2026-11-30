@@ -130,7 +130,11 @@ internal static class GambleShop
             ReadKey();
         }
 
-        if (_lever == null) BuildLever(panel!);
+        if (_lever == null)
+        {
+            BuildLever(panel!);
+            _shopShotAt = now + 1.5f; // [Debug] GambleCaptures: one look at the shop with the lever in place
+        }
         PlaceLever(panel!);
         AnimatePops(now);
         if (_spinning) Spin(manager!, panel!, now);
@@ -145,7 +149,17 @@ internal static class GambleShop
         }
 
         var keyboard = Keyboard.current;
-        if (canPull && keyboard != null && _key != Key.None && keyboard[_key].wasPressedThisFrame) Pull();
+        if (keyboard != null && _key != Key.None && keyboard[_key].wasPressedThisFrame)
+        {
+            if (canPull) Pull();
+            else ModLog.Info($"GambleShop: {_keyName} pressed but no pull: {WhyNot(panel!)}.");
+        }
+
+        if (_shopShotAt > 0f && now >= _shopShotAt)
+        {
+            _shopShotAt = 0f;
+            GambleCapture.ShopShot();
+        }
 
         if (_toast != null && _toast.gameObject.activeSelf && now > _toastUntil) _toast.gameObject.SetActive(false);
     }
@@ -171,8 +185,33 @@ internal static class GambleShop
         return false;
     }
 
+    private static float _shopShotAt;
+
+    /// <summary>Why a pull can't happen right now (for the log).</summary>
+    private static string WhyNot(StorePanel panel)
+    {
+        if (_spinning) return "the reels are still spinning";
+        if (Charges.Left <= 0) return "no pulls left this mission";
+        var cards = panel.activeImprovementCards;
+        if (cards == null || cards.Count == 0) return "the shop has no cards yet";
+        var parts = new List<string>();
+        for (var i = 0; i < cards.Count; i++)
+        {
+            var c = cards[i];
+            if (c == null || c.storeItem == null) parts.Add("empty");
+            else if (!c.HasSpawnAnimationFinished) parts.Add("still flying in");
+            else if (c.IsBanned) parts.Add("banned");
+            else if (c.IsPinned) parts.Add("pinned");
+            else if (GambleRarity(c.storeItem) == null) parts.Add("not a stat card");
+            else parts.Add("ok");
+        }
+
+        return "cards: " + string.Join(", ", parts);
+    }
+
     private static void Pull()
     {
+        ModLog.InfoOnce("gamble-first-pull-call", "GambleShop: first pull (lever click or key).");
         try
         {
             StartSpin();
@@ -818,6 +857,8 @@ internal static class GambleShop
         var scale = Math.Clamp((top - bottom) * 0.8f / LeverHeight, 0.3f, 3f);
         rect.localScale = new Vector3(scale, scale, 1f);
         rect.anchoredPosition = new Vector2(right + LeverGap, (top + bottom) / 2f);
+        ModLog.InfoOnce("gamble-lever-placed", FormattableString.Invariant(
+            $"GambleShop: lever placed at x {right + LeverGap:0}, y {(top + bottom) / 2f:0} (cards' right edge {right:0}, height {top - bottom:0}), scale {scale:0.00}."));
     }
 
     private const float LeverGap = 36f;
