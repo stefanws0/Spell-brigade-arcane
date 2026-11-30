@@ -1884,7 +1884,7 @@ internal static class GambleShop
         {
             // On the lever (our own object, placed reliably), not the shop panel: something in the panel moved the
             // line ~560 left and ~400 down every frame, even with ignoreLayout. It is put in place by world position.
-            var text = Text(FontSource(panel), _lever != null ? _lever.transform : panel.transform, "", 64f, Color.white);
+            var text = Text(FontSource(panel), _lever != null ? _lever.transform : panel.transform, "", 88f, Color.white);
             text.gameObject.name = "ARC_GambleToast";
             // the shop panel lays out its children when cards change: without this the line was pushed under the HUD
             text.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
@@ -1900,8 +1900,8 @@ internal static class GambleShop
         rect.anchorMin = new Vector2(0.5f, 0.5f);
         rect.anchorMax = new Vector2(0.5f, 0.5f);
         rect.pivot = new Vector2(0.5f, 1f);
-        rect.sizeDelta = new Vector2(1600f, 90f);
-        _toastHome = Row(out var cards) ? new Vector2(cards.CentreX, cards.MinY - 50f) : new Vector2(0f, -300f); // under the level dots
+        rect.sizeDelta = new Vector2(1600f, 116f);
+        _toastHome = Row(out var cards) ? new Vector2(cards.CentreX, cards.MinY - 40f) : new Vector2(0f, -300f); // under the level dots
         PlaceToast(1f);
 
         _toast.color = tone > 0 ? new Color(1f, 0.82f, 0.3f) : tone == 0 ? new Color(0.78f, 0.78f, 0.8f) : new Color(0.93f, 0.4f, 0.36f);

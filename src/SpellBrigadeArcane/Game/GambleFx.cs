@@ -101,7 +101,7 @@ internal static class GambleFx
         float[] sizes = { 42f, 58f, 80f };
         for (var i = 0; i < 64; i++)
         {
-            var side = Rng.NextDouble() < 0.6;
+            var side = Rng.NextDouble() < 0.75;
             var u = side
                 ? (Rng.NextDouble() < 0.5 ? Lerp(-0.05f, 0.22f, (float)Rng.NextDouble()) : Lerp(0.78f, 1.05f, (float)Rng.NextDouble()))
                 : (float)Rng.NextDouble();
@@ -110,7 +110,7 @@ internal static class GambleFx
             var size = sizes[Rng.Next(sizes.Length)] * Lerp(0.9f, 1.1f, (float)Rng.NextDouble());
             var p = Spawn(panel, Coin(), new Vector2(x, y),
                 new Vector2(Lerp(-220f, 220f, (float)Rng.NextDouble()), Lerp(300f, 1100f, (float)Rng.NextDouble())), 2800f, 0.2f,
-                Lerp(0.9f, 1.2f, (float)Rng.NextDouble()), size, size, Color.white, Lerp(-90f, 90f, (float)Rng.NextDouble()));
+                Lerp(0.75f, 1.0f, (float)Rng.NextDouble()), size, size, Color.white, Lerp(-90f, 90f, (float)Rng.NextDouble()));
             if (p != null) p.Flip = Lerp(7f, 14f, (float)Rng.NextDouble()); // coins turning over as they fly
         }
 
