@@ -1,6 +1,7 @@
 namespace SpellBrigadeArcane.Game;
 
 using System;
+using System.Linq;
 using Il2CppInterop.Runtime;
 using SpellBrigadeArcane.Core;
 using Object = UnityEngine.Object;
@@ -110,7 +111,7 @@ internal static class ArcaneShop
             if (progress == null) return;
             var masteries = GameUpgrades.Masteries();
             var prices = new System.Collections.Generic.List<string>();
-            foreach (ArcaneId id in Enum.GetValues(typeof(ArcaneId)))
+            foreach (var id in ArcaneState.Defs.Select(d => d.Id))
                 prices.Add($"{id} {GameUpgrades.Price(progress.Level(id), progress.TotalLevels, ArcaneState.Def(id).Tier)}");
             ModLog.Info($"ArcaneShop: screen opened: {masteries} Mastery/Masteries, tier 6 unlocked={ArcaneState.IsUnlocked(Catalog.SixthTier, masteries)}, tier 7 unlocked={ArcaneState.IsUnlocked(Catalog.SeventhTier, masteries)} ({ArcaneState.MasteriesFor(Catalog.SeventhTier, masteries)}/{Progress.UnlockMasteriesSeventh}), gold {GameUpgrades.Gold}, game levels bought {GameUpgrades.TotalBought}, next prices: {string.Join(", ", prices)}");
         }
@@ -164,7 +165,7 @@ internal static class ArcaneShop
         ModLog.StepOnce("shop-refresh", "ArcaneShop: first refresh");
         var masteries = GameUpgrades.Masteries();
         var gold = GameUpgrades.Gold;
-        foreach (ArcaneId id in Enum.GetValues(typeof(ArcaneId))) ArcaneColumn.Show(id, View(id, progress, masteries, gold));
+        foreach (var id in ArcaneState.Defs.Select(d => d.Id)) ArcaneColumn.Show(id, View(id, progress, masteries, gold));
     }
 
     private static void OnHighlight(ArcaneId id)

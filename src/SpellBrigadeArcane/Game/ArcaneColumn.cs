@@ -28,7 +28,7 @@ internal static class ArcaneColumn
         [ArcaneId.Collector] = UpgradeIdentifier.XPGain,
         [ArcaneId.Taskmaster] = UpgradeIdentifier.ReviveSpeed,
         [ArcaneId.Minionmancer] = UpgradeIdentifier.Size,
-        [ArcaneId.Overkill] = UpgradeIdentifier.CriticalDamage,
+        [ArcaneId.Gamble] = UpgradeIdentifier.Luck,
     };
 
     private static readonly Dictionary<ArcaneId, UpgradeButton> Buttons = new();

@@ -19,6 +19,8 @@ internal static class ModConfig
 
     public static ConfigEntry<float> BirdYaw { get; private set; } = null!;
 
+    public static ConfigEntry<string> GambleKey { get; private set; } = null!;
+
     public static void Init(ConfigFile config)
     {
         LongShot = config.Bind("General", "LongShot", true,
@@ -49,5 +51,9 @@ internal static class ModConfig
         BirdYaw = config.Bind("General", "BirdYaw", 0f,
             "Turns the Collector's bird model by this many degrees, for a model in plugins/SpellBrigadeArcane/birds/ that " +
             "flies sideways or backwards (try 90, 180 or -90).");
+
+        GambleKey = config.Bind("General", "GambleKey", "G",
+            "Gamble (tier 7): this key gambles the highlighted level-up card, besides clicking its Gamble button. A key " +
+            "name from Unity's Input System (G, H, F1, ...); leave empty for the button only.");
     }
 }

@@ -52,11 +52,11 @@ internal static class ArcaneDetails
             var row = rows[i];
             row.gameObject.SetActive(true);
             row.statName.text = gain.Label;
-            var now = ArcaneText.Percent(def.PercentAt(gain.Stat, view.Level));
+            var now = ArcaneText.Value(gain, def.PercentAt(gain.Stat, view.Level));
             row.currentStatPanel.SetActive(noMoreStats);
             row.currentToNextStatPanel.SetActive(!noMoreStats);
             for (var v = 0; v < row.currentValues.Count; v++) row.currentValues[v].text = now;
-            row.nextValue.text = ArcaneText.Percent(def.PercentAt(gain.Stat, view.Level + 1));
+            row.nextValue.text = ArcaneText.Value(gain, def.PercentAt(gain.Stat, view.Level + 1));
         }
     }
 }

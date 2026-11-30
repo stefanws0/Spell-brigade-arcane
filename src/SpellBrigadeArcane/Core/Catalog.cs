@@ -17,7 +17,9 @@ public enum ArcaneId
     Collector,
     Taskmaster,
     Minionmancer,
+    /// <summary>Removed 30 Nov (replaced by Gamble); kept only as a save key so its levels are refunded on load.</summary>
     Overkill,
+    Gamble,
 }
 
 /// <summary>
@@ -26,13 +28,17 @@ public enum ArcaneId
 /// </summary>
 public sealed class StatGain
 {
-    public StatGain(string stat, float totalPercent, string label, bool isGameStat = true)
+    public StatGain(string stat, float totalPercent, string label, bool isGameStat = true, bool isCount = false)
     {
         Stat = stat;
         TotalPercent = totalPercent;
         Label = label;
         IsGameStat = isGameStat;
+        IsCount = isCount;
     }
+
+    /// <summary>A plain count (e.g. Gamble's gambles per mission, "+3"), not a percentage; <see cref="TotalPercent"/> holds the count at the last stat level.</summary>
+    public bool IsCount { get; }
 
     public string Stat { get; }
 
@@ -160,11 +166,11 @@ public static class Catalog
             "Bloodthirst",
             FormattableString.Invariant($"Each kill makes that summon or turret <b>{TierSeven.PerStack * 100f:0}% bigger and stronger</b>, up to {TierSeven.MaxStacks} times, until it expires."),
             maxLevel, new StatGain(TierSeven.MinionDamageStat, 30f, "Summon & Turret Damage", isGameStat: false)),
-        new EnchantmentDef(ArcaneId.Overkill, SeventhTier, false, "Overkill",
-            "You deal more Damage to <b>elites</b> and <b>bosses</b>.",
-            "Trophy Hunter",
-            FormattableString.Invariant($"Every <b>elite or boss</b> you kill is a trophy: <b>+{TierSeven.PercentPerTrophy:0}% Damage</b> for the rest of the mission, up to {TierSeven.MaxTrophies} trophies."),
-            maxLevel, new StatGain(TierSeven.EliteDamageStat, 25f, "Damage to Elites & Bosses", isGameStat: false)),
+        new EnchantmentDef(ArcaneId.Gamble, SeventhTier, false, "Gamble",
+            "Gamble on level-up stat cards: a win moves the card <b>up one rarity</b>, a loss moves it <b>down one</b>. Each level gives 1 more gamble per mission.",
+            "Loaded Dice",
+            FormattableString.Invariant($"Every gamble is <b>{Gamble.MasteryBonus * 100f:0}% more likely</b> to win."),
+            maxLevel, new StatGain(Gamble.ChargesStat, Gamble.MaxCharges, "Gambles per Mission", isGameStat: false, isCount: true)),
     };
 
     public static EnchantmentDef Get(IReadOnlyList<EnchantmentDef> all, ArcaneId id) => all.First(d => d.Id == id);

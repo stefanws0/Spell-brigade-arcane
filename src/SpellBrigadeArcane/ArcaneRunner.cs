@@ -65,10 +65,11 @@ public class ArcaneRunner : MonoBehaviour
 
         try
         {
+            GambleShop.Update(now);
         }
         catch (Exception ex)
         {
-            ModLog.ErrorThrottled("hoarder-charm-update", ex, now);
+            ModLog.ErrorThrottled("gamble-shop", ex, now);
         }
 
         try
