@@ -172,9 +172,9 @@ internal static class ArcaneColumn
         // game's SetLevel would hit its unset Animator. The screen refreshes again when it opens.
         if (!button.isActiveAndEnabled) return;
         button.SetLevel(view.Level, view.MaxLevel);
-        button.SetAffordableState(view.Unlocked && !view.ComingSoon && (view.Maxed || view.CanAfford)); // the game shows its maxed buttons as affordable (scan)
+        button.SetAffordableState(view.Unlocked && !view.NotForSale && (view.Maxed || view.CanAfford)); // the game shows its maxed buttons as affordable (scan)
         var reasons = new Il2CppSystem.Collections.Generic.List<LockReason>();
-        if (!view.Unlocked || view.ComingSoon) reasons.Add(LockReason.NotUnlockedYet);
+        if (!view.Unlocked || view.NotForSale) reasons.Add(LockReason.NotUnlockedYet);
         button.UpdateLockState(reasons);
     }
 

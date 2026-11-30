@@ -23,6 +23,7 @@ internal static class ArcaneDetails
         var description = details.descriptionStringLocalizer != null ? details.descriptionStringLocalizer.GetComponent<TMP_Text>() : null;
         if (description != null)
             description.text = def.ComingSoon ? ArcaneText.ComingSoon + "\n" + def.Description
+                : view.NotForSale ? ArcaneText.MasteryComingSoon + "\n" + def.Description
                 : view.Unlocked ? def.Description
                 : ArcaneText.Locked(masteries, Progress.UnlockThreshold(def.Tier)) + "\n" + def.Description;
 
@@ -34,7 +35,7 @@ internal static class ArcaneDetails
         details.SetFinalUpgradeOpacity(view.MasteryRevealed ? 1f : HiddenMasteryOpacity);
 
         var cost = details.costText;
-        cost.transform.parent.gameObject.SetActive(view.Unlocked && !view.ComingSoon && !view.Maxed);
+        cost.transform.parent.gameObject.SetActive(view.Unlocked && !view.NotForSale && !view.Maxed);
         cost.text = ArcaneText.Price(view.Price);
         cost.color = view.CanAfford ? details.canAffordTextColor : details.cannotAffordTextColor;
 

@@ -83,6 +83,9 @@ public sealed class EnchantmentDef
     /// <summary>Shown in its column but not for sale yet (its effect isn't built).</summary>
     public bool ComingSoon { get; }
 
+    /// <summary>The stat levels are for sale but the Mastery level isn't yet (it has no effect so far).</summary>
+    public bool MasteryLocked { get; init; }
+
     public string Name { get; }
 
     public string Description { get; }
@@ -155,7 +158,10 @@ public static class Catalog
             "A <b>bird</b> flies out to grab XP orbs beyond your reach and brings them to you. Each level makes the orbs it brings worth more, and it carries more per trip at levels 3 and 5.",
             "Collector Mastery",
             "Coming soon.",
-            maxLevel, new StatGain(CollectorRules.OrbValueStat, 25f, "Collector Orb Value", isGameStat: false)),
+            maxLevel, new StatGain(CollectorRules.OrbValueStat, 25f, "Collector Orb Value", isGameStat: false))
+        {
+            MasteryLocked = true, // 0.6.0: the Collector Mastery slot is still open (Stefan, 29 Nov)
+        },
         new EnchantmentDef(ArcaneId.Taskmaster, SeventhTier, true, "Taskmaster",
             "Side objectives <b>progress faster</b>: circles fill, bars charge and herded llamas walk faster.",
             "Taskmaster",

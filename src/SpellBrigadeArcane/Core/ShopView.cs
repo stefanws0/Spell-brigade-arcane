@@ -15,8 +15,9 @@ public enum BuyResult
 /// </summary>
 public sealed class ButtonView
 {
-    public ButtonView(int level, int maxLevel, int masteryRevealLevel, bool unlocked, int gold, int price, bool comingSoon = false)
+    public ButtonView(int level, int maxLevel, int masteryRevealLevel, bool unlocked, int gold, int price, bool comingSoon = false, bool masteryLocked = false)
     {
+        MasteryLocked = masteryLocked;
         ComingSoon = comingSoon;
         Level = level;
         MaxLevel = maxLevel;
@@ -37,6 +38,12 @@ public sealed class ButtonView
     /// <summary>Shown but not for sale yet; counts as locked.</summary>
     public bool ComingSoon { get; }
 
+    /// <summary>The stat levels are for sale, the Mastery level isn't yet (it has no effect so far).</summary>
+    public bool MasteryLocked { get; }
+
+    /// <summary>Not for sale right now: coming soon, or only the locked Mastery is left.</summary>
+    public bool NotForSale => ComingSoon || (MasteryLocked && !Maxed && Level >= MaxLevel - 1);
+
     public int Gold { get; }
 
     /// <summary>Price of the next level (meaningless when maxed).</summary>
@@ -53,11 +60,11 @@ public sealed class ButtonView
     public bool CanBuy => Check == BuyResult.Ok;
 
     public BuyResult Check =>
-        !Unlocked || ComingSoon ? BuyResult.Locked
+        !Unlocked || NotForSale ? BuyResult.Locked
         : Maxed ? BuyResult.Maxed
         : Gold < Price ? BuyResult.TooExpensive
         : BuyResult.Ok;
 
     public static ButtonView For(EnchantmentDef def, Progress progress, bool unlocked, int gold, int price) =>
-        new(progress.Level(def.Id), def.MaxLevel, def.MasteryRevealLevel, unlocked, gold, price, def.ComingSoon);
+        new(progress.Level(def.Id), def.MaxLevel, def.MasteryRevealLevel, unlocked, gold, price, def.ComingSoon, def.MasteryLocked);
 }
