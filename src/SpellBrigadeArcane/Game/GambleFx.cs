@@ -44,7 +44,7 @@ internal static class GambleFx
     public static void Win(Transform panel, Vector2 centre, Vector2 cardSize, Color colour, bool big)
     {
         Ring(panel, centre, cardSize.x * 0.55f, cardSize.x * (big ? 1.9f : 1.45f), colour, big ? 0.7f : 0.5f);
-        var n = big ? 56 : 34;
+        var n = big ? 56 : 12; // a plain step up is mostly the ring; the x1.5 gets the full burst
         for (var i = 0; i < n; i++)
         {
             var a = (float)(Rng.NextDouble() * Math.PI * 2);
@@ -72,6 +72,26 @@ internal static class GambleFx
         }
     }
 
+    /// <summary>A dud: a small grey dust puff that drifts up off the card and thins out (no ring, no colour).</summary>
+    public static void Dust(Transform panel, Vector2 centre, Vector2 cardSize)
+    {
+        var dust = new Color(0.62f, 0.6f, 0.58f, 0.55f);
+        for (var i = 0; i < 16; i++)
+        {
+            var x = Lerp(-0.32f, 0.32f, (float)Rng.NextDouble()) * cardSize.x;
+            var y = Lerp(-0.25f, 0.05f, (float)Rng.NextDouble()) * cardSize.y;
+            Spawn(panel, Puff(), centre + new Vector2(x, y), new Vector2(x * 0.35f, Lerp(30f, 110f, (float)Rng.NextDouble())),
+                -40f, 2.2f, Lerp(0.7f, 1.1f, (float)Rng.NextDouble()), Lerp(40f, 70f, (float)Rng.NextDouble()),
+                Lerp(110f, 170f, (float)Rng.NextDouble()), dust, 0f);
+        }
+    }
+
+    /// <summary>A short sparkle on the lever ball when pulls are left, so the eye finds it.</summary>
+    public static void Glint(Transform panel, Vector2 at, float size)
+    {
+        Spawn(panel, Star(), at, Vector2.zero, 0f, 0f, 0.45f, size * 0.2f, size, new Color(1f, 0.96f, 0.8f, 0.95f), 160f);
+    }
+
     /// <summary>Jackpot: gold coins rain over the cards and the shop gives a short shake.</summary>
     public static void Jackpot(Transform panel, float left, float right, float top)
     {
@@ -86,28 +106,34 @@ internal static class GambleFx
             if (p != null) p.Flip = Lerp(5f, 11f, (float)Rng.NextDouble()); // coins turning over as they fall
         }
 
-        Shake(panel, 0.4f, 14f);
+        Shake(panel, 0.4f, 10f);
     }
 
-    /// <summary>The landed card pops (up) or wobbles sideways (down).</summary>
-    public static void Punch(Transform target, bool up)
+    /// <summary>
+    /// A scale punch: the target starts <paramref name="amount"/> bigger and settles to its size with a small
+    /// overshoot (up), or wobbles sideways by <paramref name="amount"/> px (not up).
+    /// </summary>
+    public static void Punch(Transform target, bool up, float amount = 0.08f)
     {
         if (target == null) return;
+        var old = Wobbles.Find(w => w.Target == target);
         Wobbles.RemoveAll(w => w.Target == target);
         Wobbles.Add(new Wobble
         {
-            Target = target, BaseScale = target.localScale, BasePos = target.localPosition, Start = Time.unscaledTime,
-            Length = up ? 0.35f : 0.4f, Amount = up ? 0.12f : 18f, Punch = up,
+            Target = target, BaseScale = old?.BaseScale ?? target.localScale, BasePos = old?.BasePos ?? target.localPosition,
+            Start = Time.unscaledTime, Length = up ? 0.3f : 0.4f, Amount = amount, Punch = up,
         });
     }
 
-    private static void Shake(Transform target, float length, float amount)
+    public static void Shake(Transform target, float length, float amount)
     {
+        if (target == null) return;
+        var old = Wobbles.Find(w => w.Target == target);
         Wobbles.RemoveAll(w => w.Target == target);
         Wobbles.Add(new Wobble
         {
-            Target = target, BaseScale = target.localScale, BasePos = target.localPosition, Start = Time.unscaledTime,
-            Length = length, Amount = amount, Punch = false,
+            Target = target, BaseScale = old?.BaseScale ?? target.localScale, BasePos = old?.BasePos ?? target.localPosition,
+            Start = Time.unscaledTime, Length = length, Amount = amount, Punch = false,
         });
     }
 
@@ -164,7 +190,8 @@ internal static class GambleFx
             var damp = (1f - t) * (1f - t);
             if (w.Punch)
             {
-                var k = 1f + w.Amount * (float)Math.Sin(t * Math.PI * 2.5) * damp;
+                // starts big and settles: 1 + a at t 0, a small dip below 1 around t 0.45, then rest
+                var k = 1f + w.Amount * (float)Math.Cos(t * Math.PI * 1.6) * damp;
                 w.Target.localScale = w.BaseScale * k;
             }
             else
@@ -240,6 +267,16 @@ internal static class GambleFx
     {
         var d = Math.Sqrt(x * x + y * y);
         return (float)Math.Exp(-Math.Pow((d - 0.86) / 0.07, 2));
+    });
+
+    private static Sprite? _puff;
+
+    /// <summary>A soft round cloud (alpha falls off smoothly to the edge) for dust.</summary>
+    private static Sprite? Puff() => _puff ??= Make("ARC_Puff", 64, (x, y) =>
+    {
+        var d = Math.Sqrt(x * x + y * y);
+        var k = Math.Clamp(1.0 - d, 0.0, 1.0);
+        return (float)(k * k * (3 - 2 * k)) * 0.8f;
     });
 
     private static Sprite? Disc() => _disc ??= Make("ARC_Disc", 64, (x, y) =>

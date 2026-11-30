@@ -119,12 +119,23 @@ internal static class KitSelfTest
         // Watch the whole spin every frame: the real card must stay invisible under its reel and every face part
         // outside the window must be clipped. Shots at 0.4 s, 1.0 s and 2.2 s (left reel landed, others spinning).
         var start = Time.unscaledTime;
-        // reels land at 2.15 s, 2.95 s and 3.75 s: shots just after each, when the result text and sparkles are up
-        var shots = new[]
-        {
-            (0.4f, "-spinning-early"), (1.0f, "-spinning-late"), (2.3f, "-first-landed"), (2.55f, "-first-landed-b"),
-            (3.15f, "-second-landed"), (3.95f, "-third-landed"),
-        };
+        // reels latch at their stop time and land 0.15 s later: shots just after each landing (the stamp is up),
+        // one mid-dip on the first, and the last reel's hold when it is teased
+        var stops = GambleShop.StopTimes;
+        var land = 0.15f;
+        var list = new List<(float, string)> { (0.4f, "-spinning-early"), (1.0f, "-spinning-late") };
+        if (stops.Count > 0) list.Add((stops[0] + 0.07f, "-first-latching"));
+        if (stops.Count > 0) list.Add((stops[0] + land + 0.12f, "-first-landed"));
+        if (stops.Count > 0) list.Add((stops[0] + land + 0.45f, "-first-landed-b"));
+        if (stops.Count > 1) list.Add((stops[1] + land + 0.12f, "-second-landed"));
+        if (stops.Count > 2) list.Add((stops[^1] - 0.3f, "-last-reel-spinning"));
+        if (stops.Count > 2) list.Add((stops[^1] + land + 0.12f, "-third-landed"));
+        if (stops.Count > 0) list.Add((stops[^1] + land + 0.6f, "-summary"));
+        list.Sort((a, b) => a.Item1.CompareTo(b.Item1));
+        var shots = list.ToArray();
+        Mark("reels stop at " + string.Join(", ", stops.ConvertAll(x => x.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))) + " s");
+        if (stops.Count >= 3)
+            Check(stops[2] - stops[1] > stops[1] - stops[0], "the last reel spins longest (anticipation)");
         var next = 0;
         GambleShop.Audit = new GambleShop.AuditStats(); // filled every spinning frame after the game's own updates
         while (GambleShop.Spinning && Time.unscaledTime - start < 20f)
@@ -147,13 +158,16 @@ internal static class KitSelfTest
         var sounds = GambleSound.Played - soundsBefore;
         Mark($"sounds started this pull: {sounds}; failed: {GambleSound.Failed - soundFailsBefore}{(GambleSound.LastError.Length > 0 ? " (last error: " + GambleSound.LastError + ")" : "")}; effects: {GambleFx.Spawned - fxBefore} particles");
         Check(GambleSound.Failed == soundFailsBefore, "every slot sound played (no FMOD errors)");
-        Check(sounds >= 2 + 2 * GambleShop.LastPull.Count, $"lever, ticks, stops and result sounds played ({sounds})");
+        Check(sounds >= 3 + 2 * GambleShop.LastPull.Count, $"lever, ticks, stops, result and summary sounds played ({sounds})");
+        Mark("slot sounds go to " + GambleSound.Route);
         Check(GambleFx.Spawned - fxBefore > 0, "landing effects spawned");
         Check(GambleShop.TextsOnLever() == 0, $"no text on the lever itself ({GambleShop.TextsOnLever()})");
         yield return 0.1f;
         Capture(tag + "-landed");
         Check(GambleShop.Leftovers() == 0, $"no reel pieces left and every card shown again ({GambleShop.Leftovers()} left)");
         Mark("toast: " + (GambleShop.LastToast ?? "(none)"));
+        var duds = GambleShop.DudCards();
+        if (duds > 0) Check(GambleShop.DudTags() == duds, $"every dud card says so on its face ({GambleShop.DudTags()} tags, {duds} duds)");
         CheckCards();
     }
 

@@ -65,7 +65,23 @@ public static class Gamble
     public const int ReelCells = 18;
 
     /// <summary>When reel <paramref name="index"/> (0 = leftmost card) stops, in seconds after the pull.</summary>
-    public static float StopTime(int index) => 2.0f + 0.8f * Math.Max(0, index);
+    /// <remarks>
+    /// Like a real slot machine the first reels stop quickly and the last one is stretched (1.5 / 2.2 / 3.4 s), so the
+    /// tension builds on the last card; <see cref="TeaseSeconds"/> more when the reels before it all went up.
+    /// </remarks>
+    public static float StopTime(int index) => index <= 0 ? 1.5f : index == 1 ? 2.2f : 3.4f + 0.9f * (index - 2);
+
+    /// <summary>Extra time the last reel keeps spinning when every reel before it won (a near jackpot).</summary>
+    public const float TeaseSeconds = 0.5f;
+
+    /// <summary>True when the last of <paramref name="outcomes"/> should be held: at least two before it, all won.</summary>
+    public static bool Tease(IReadOnlyList<GambleOutcome> outcomes)
+    {
+        if (outcomes.Count < 3) return false;
+        for (var i = 0; i < outcomes.Count - 1; i++)
+            if (!outcomes[i].Won) return false;
+        return true;
+    }
 
     /// <summary>
     /// How far a reel has scrolled, in cells (0 at the pull, <paramref name="cells"/> - 1 when it lands at
@@ -100,7 +116,7 @@ public static class Gamble
         return strip;
     }
 
-    /// <summary>The headline after a pull, e.g. "2 up, 1 down" or "JACKPOT! 1 up".</summary>
+    /// <summary>The headline after a pull, e.g. "2 up, 1 down", "x1.5! 1 up, 1 down" or "JACKPOT! 3 up".</summary>
     public static string Summary(IReadOnlyList<GambleOutcome> outcomes)
     {
         var up = 0;
@@ -117,7 +133,10 @@ public static class Gamble
         if (up > 0) parts.Add($"{up} up");
         if (down > 0) parts.Add($"{down} down");
         var text = parts.Count == 0 ? "Nothing to gamble" : string.Join(", ", parts);
-        return jackpot ? "JACKPOT! " + text : text;
+        // "JACKPOT" only for a clean sweep (every card up, at least three, or a x1.5 with no losses); a x1.5 in a
+        // mixed pull is named as what it is
+        if (down == 0 && (jackpot || up >= 3)) return "JACKPOT! " + text;
+        return jackpot ? "x1.5! " + text : text;
     }
 
     /// <summary>The lever's label: "PULL (3)" plus the key, or "No pulls left".</summary>

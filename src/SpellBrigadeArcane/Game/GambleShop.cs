@@ -79,6 +79,9 @@ internal static class GambleShop
         public readonly List<Graphic> HiddenGraphics = new();
         public bool Landed;
         public int LastCell = -1;
+        public bool Latched; // the stop sound played (the reel then dips and settles before it counts as landed)
+        public bool Teased; // the last reel held longer after all the others won
+        public float Pan; // left / centre / right card
         public readonly Dictionary<RectTransform, List<(Graphic G, Color C)>> FaceColours = new();
     }
 
@@ -109,6 +112,7 @@ internal static class GambleShop
             if (overlay != null) Object.Destroy(overlay);
             Lingering.RemoveAt(i);
             ShowFlyingIn(item);
+            if (Duds.Contains(item)) DudTag(panel, item);
         }
     }
 
@@ -133,6 +137,42 @@ internal static class GambleShop
                     off.Add(graphic);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// A dud card says so on its face ("DUD: NO BONUS" in grey under its description), so "+0%" doesn't look like a
+    /// bug. The tag lives on the card and goes with it; a reel built on the card removes it first.
+    /// </summary>
+    private static void DudTag(StorePanel panel, IntPtr item)
+    {
+        try
+        {
+            var cards = panel.activeImprovementCards;
+            for (var c = 0; cards != null && c < cards.Count; c++)
+            {
+                var card = cards[c];
+                if (card == null || card.storeItem == null || card.storeItem.Pointer != item) continue;
+                if (card.transform.Find("ARC_DudTag") != null) return;
+                var b = CardBox(card, ReferenceCardSize(panel));
+                var rect = card.transform.TryCast<RectTransform>();
+                var pivot = rect != null ? rect.pivot : new Vector2(0.5f, 0.5f);
+                var label = Text(FontSource(panel), card.transform, "DUD: NO BONUS", Math.Max(28f, b.Height * 0.045f), new Color(0.72f, 0.7f, 0.68f));
+                label.gameObject.name = "ARC_DudTag";
+                label.outlineWidth = 0.2f;
+                label.outlineColor = new Color32(18, 12, 20, 255);
+                var r = label.rectTransform;
+                r.anchorMin = pivot;
+                r.anchorMax = pivot;
+                r.sizeDelta = new Vector2(b.Width, b.Height * 0.08f);
+                r.anchoredPosition = new Vector2(b.CentreX, b.CentreY - b.Height * 0.085f);
+                ModLog.InfoOnce("gamble-dud-tag", "GambleShop: first dud tag on a card.");
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("gamble-dud-tag", $"GambleShop: no dud tag ({ex.Message}).");
         }
     }
 
@@ -218,6 +258,8 @@ internal static class GambleShop
         }
         PlaceLever(panel!);
         AnimatePops(now);
+        AnimateDrains(now);
+        AnimateLeverGlint(now);
         GambleFx.Update();
         AnimateToast(now);
         WatchToastCards(panel!);
@@ -307,6 +349,29 @@ internal static class GambleShop
     internal static bool Spinning => _spinning || Lingering.Count > 0;
     internal static int PullsLeft => Charges.Left;
     internal static bool LeverReady => _lever != null && _leverPlaced && _lever.activeSelf;
+    /// <summary>When each reel of the last pull stops (s after the pull, tease included); the self-test times its shots by them.</summary>
+    internal static readonly List<float> StopTimes = new();
+
+    /// <summary>Dud tags on the shop's cards right now.</summary>
+    internal static int DudTags()
+    {
+        var cards = NetworkSingleton<StoreManager>.Instance?.storePanel?.activeImprovementCards;
+        var n = 0;
+        for (var i = 0; cards != null && i < cards.Count; i++)
+            if (cards[i] != null && cards[i].transform.Find("ARC_DudTag") != null) n++;
+        return n;
+    }
+
+    /// <summary>Dud cards in the shop right now.</summary>
+    internal static int DudCards()
+    {
+        var cards = NetworkSingleton<StoreManager>.Instance?.storePanel?.activeImprovementCards;
+        var n = 0;
+        for (var i = 0; cards != null && i < cards.Count; i++)
+            if (cards[i] != null && cards[i].storeItem != null && Duds.Contains(cards[i].storeItem.Pointer)) n++;
+        return n;
+    }
+
     internal static RectTransform? LeverRect => _lever != null ? _lever.transform.TryCast<RectTransform>() : null;
     internal static string? LastToast => _toast != null && _toast.gameObject.activeSelf ? _toast.text : null;
 
@@ -514,9 +579,23 @@ internal static class GambleShop
             return;
         }
 
+        if (Gamble.Tease(Outcomes))
+        {
+            // every reel before the last one won: the last keeps spinning a little longer (a near jackpot)
+            var last = Reels[Reels.Count - 1];
+            last.StopAt += Gamble.TeaseSeconds;
+            last.Teased = true;
+        }
+
+        StopTimes.Clear();
+        foreach (var r in Reels) StopTimes.Add(r.StopAt);
+        for (var i = 0; i < Reels.Count; i++)
+            Reels[i].Pan = Reels.Count < 2 ? 0f : -0.4f + 0.8f * i / (Reels.Count - 1);
+
         _spinning = true;
         _spinStart = Time.unscaledTime;
         GambleSound.Play("lever", 1f);
+        GambleSound.GameReroll(); // the game's own sampled reroll under the synthesised lever
         GambleCapture.StartPull();
         ModLog.Info($"GambleShop: pull! {Reels.Count} reel(s), {Charges.Left} pull(s) left.");
     }
@@ -538,8 +617,19 @@ internal static class GambleShop
             var pos = Gamble.ReelPosition(elapsed, reel.StopAt, Gamble.ReelCells);
             PlaceFaces(reel, pos);
             Tick(reel, pos, now);
+            if (elapsed >= reel.StopAt)
+            {
+                if (!reel.Latched)
+                {
+                    reel.Latched = true;
+                    GambleSound.Play("stop", 0.9f, 1f + 0.03f * Reels.IndexOf(reel), reel.Pan);
+                    if (_lever != null) GambleFx.Shake(_lever.transform, 0.18f, 3f); // the cabinet feels the reel latch
+                }
 
-            if (elapsed < reel.StopAt + 0.15f)
+                Dip(reel, (elapsed - reel.StopAt) / LandDelay);
+            }
+
+            if (elapsed < reel.StopAt + LandDelay)
             {
                 allLanded = false;
                 continue;
@@ -571,13 +661,77 @@ internal static class GambleShop
         if (!allLanded) return;
         _spinning = false;
         var summary = Gamble.Summary(Outcomes);
-        var good = Outcomes.TrueForAll(o => o.Won) || summary.StartsWith("JACKPOT", StringComparison.Ordinal);
+        var jackpotPull = summary.StartsWith("JACKPOT", StringComparison.Ordinal);
+        var ups = Outcomes.FindAll(o => o.Won).Count;
+        var good = jackpotPull || ups * 2 >= Outcomes.Count;
         Toast(summary, good);
+        // one closing stinger for the whole pull (the per-reel ones are short), loudest for a jackpot
+        if (jackpotPull) GambleSound.Play("jackpot", 1f);
+        else if (good) GambleSound.Play("win", 0.9f);
+        else GambleSound.Play("lose", 0.85f);
+        if (jackpotPull)
+        {
+            if (LeverAndCards(out var row, out _)) GambleFx.Jackpot(panel.transform, row.MinX, row.MaxX, row.MaxY);
+            if (_toast != null) GambleFx.Punch(_toast.transform, true, 0.35f);
+        }
         ModLog.Info($"GambleShop: {summary}; {Charges.Left} pull(s) left.");
         Reels.Clear();
     }
 
     private static float _lastTick;
+
+    /// <summary>Time between a reel latching (stop sound) and counting as landed: it dips and settles in this time.</summary>
+    private const float LandDelay = 0.15f;
+
+    /// <summary>The latched reel overshoots a little and springs back (u 0..1 over <see cref="LandDelay"/>).</summary>
+    private static void Dip(Reel reel, float u)
+    {
+        u = Math.Clamp(u, 0f, 1f);
+        var dip = -reel.ContentHeight * 0.022f * (float)Math.Sin(u * Math.PI) * (1f - 0.5f * u);
+        foreach (var pair in reel.Faces)
+        {
+            var face = pair.Value;
+            if (face == null || !face.gameObject.activeSelf) continue;
+            face.anchoredPosition = new Vector2(face.anchoredPosition.x, face.anchoredPosition.y + dip);
+        }
+    }
+
+    private sealed class Drained
+    {
+        public List<(Graphic G, Color C)> Parts = new();
+        public float Start, Amount;
+    }
+
+    private static readonly List<Drained> Drains = new();
+
+    /// <summary>A lost card's colour drains to grey for a moment and comes back (it's still a card you can take).</summary>
+    private static void Drain(Reel reel, float amount)
+    {
+        if (!reel.Faces.TryGetValue(ResultFace, out var face) || face == null) return;
+        var d = new Drained { Start = Time.unscaledTime, Amount = amount };
+        foreach (var g in face.GetComponentsInChildren<Graphic>(true))
+            if (g != null) d.Parts.Add((g, g.color));
+        Drains.Add(d);
+    }
+
+    private static void AnimateDrains(float now)
+    {
+        for (var i = Drains.Count - 1; i >= 0; i--)
+        {
+            var d = Drains[i];
+            var t = (now - d.Start) / 0.9f;
+            var k = t < 0.15f ? t / 0.15f : t < 0.55f ? 1f : 1f - (t - 0.55f) / 0.45f;
+            k = Math.Clamp(k, 0f, 1f) * d.Amount;
+            foreach (var (g, c) in d.Parts)
+            {
+                if (g == null) continue;
+                var grey = (c.r * 0.3f + c.g * 0.59f + c.b * 0.11f) * 0.8f;
+                g.color = new Color(c.r + (grey - c.r) * k, c.g + (grey - c.g) * k, c.b + (grey - c.b) * k, c.a);
+            }
+
+            if (t >= 1f) Drains.RemoveAt(i);
+        }
+    }
 
     /// <summary>A detent click each time a reel moves on to the next face (the clicks slow down with the reel).</summary>
     private static void Tick(Reel reel, float pos, float now)
@@ -589,7 +743,12 @@ internal static class GambleShop
         if (first || now - _lastTick < 0.035f) return; // several reels ticking together sound like one rattle
         _lastTick = now;
         var progress = cell / (float)Math.Max(1, Gamble.ReelCells - 1);
-        GambleSound.Play("tick", 0.3f + 0.25f * progress, 0.95f + 0.2f * progress + (float)(Rng.NextDouble() * 0.04));
+        // rising pitch as the reel slows ("it's about to land"), higher still on a held last reel; each tick a little
+        // different (pitch +-4 %, volume +-10 %) so a run of them doesn't sound like one sample looping
+        var pitch = 0.95f + 0.22f * progress + (reel.Teased ? 0.12f * progress : 0f);
+        pitch *= 1f + (float)(Rng.NextDouble() * 0.08 - 0.04);
+        var volume = (0.3f + 0.25f * progress) * (1f + (float)(Rng.NextDouble() * 0.2 - 0.1));
+        GambleSound.Play("tick", volume, pitch, reel.Pan);
     }
 
     /// <summary>A reel has landed: the latch, the result stinger and the card's burst / puff and punch / wobble.</summary>
@@ -599,21 +758,25 @@ internal static class GambleShop
         {
             var o = reel.Outcome;
             var jackpot = o.Won && o.ValueMultiplier > 1f;
-            GambleSound.Play("stop", 0.85f, 1f + 0.03f * Reels.IndexOf(reel));
-            if (jackpot) GambleSound.Play("jackpot", 1f);
-            else if (o.Won) GambleSound.Play("up", 0.9f, o.Rarity >= Gamble.Legendary ? 1.12f : o.Rarity >= 2 ? 1.06f : 1f);
-            else if (o.Dud) GambleSound.Play("dud", 0.9f);
-            else GambleSound.Play("down", 0.85f);
+            if (!reel.Latched) GambleSound.Play("stop", 0.9f, 1f, reel.Pan);
+            // short per-reel stingers (the whole pull gets one closing stinger once every reel has landed)
+            if (jackpot) GambleSound.Play("up", 1f, 1.19f, reel.Pan);
+            else if (o.Won) GambleSound.Play("up", 0.9f, o.Rarity >= Gamble.Legendary ? 1.12f : o.Rarity >= 2 ? 1.06f : 1f, reel.Pan);
+            else if (o.Dud) GambleSound.Play("dud", 0.9f, 1f, reel.Pan);
+            else GambleSound.Play("down", 0.85f, 1f, reel.Pan);
 
             if (reel.Window == null) return;
             var b = RectIn(panel.transform, reel.Window);
             var centre = new Vector2(b.CentreX, b.CentreY);
             var size = new Vector2(b.Width, reel.ContentHeight > 0f ? b.Height * reel.ContentHeight / Math.Max(1f, reel.CellHeight) : b.Height);
             var colour = RarityColors[Math.Clamp(o.Rarity, 0, 3)];
+            // each outcome looks different: up = the ring (and sparks for x1.5), down = the card drains of colour,
+            // dud = a dust puff; every landing gets the same 1.08 -> 1 settle on the card
             if (o.Won) GambleFx.Win(panel.transform, centre, size, colour, jackpot);
+            else if (o.Dud) GambleFx.Dust(panel.transform, centre, size);
             else GambleFx.Loss(panel.transform, centre, size, colour);
-            GambleFx.Punch(reel.Window.transform, o.Won);
-            if (jackpot && LeverAndCards(out var cards, out _)) GambleFx.Jackpot(panel.transform, cards.MinX, cards.MaxX, cards.MaxY);
+            GambleFx.Punch(reel.Window.transform, true, 0.08f);
+            if (!o.Won) Drain(reel, o.Dud ? 0.85f : 0.6f);
         }
         catch (Exception ex)
         {
@@ -731,6 +894,9 @@ internal static class GambleShop
         var centre = new Vector2(bounds.CentreX, bounds.CentreY);
         ModLog.InfoOnce("gamble-window-" + (reel.Card.TryCast<SpellImprovementCard>() != null ? "spell" : "other"), FormattableString.Invariant(
             $"GambleShop: reel window {window.x:0} x {window.y:0} at ({centre.x:0}, {centre.y:0}); card rect {size.x:0} x {size.y:0}."));
+
+        var tag = reel.Card.transform.Find("ARC_DudTag");
+        if (tag != null) Object.DestroyImmediate(tag.gameObject); // the reel shows the card's faces now
 
         var overlay = new GameObject("ARC_GambleReel");
         overlay.transform.SetParent(reel.Card.transform, false);
@@ -1315,8 +1481,7 @@ internal static class GambleShop
     {
         if (Frames.Count > 0 && _leverImage != null)
         {
-            // down in 0.25 s, back up over the next 0.45 s
-            var k = sincePull < 0.25f ? sincePull / 0.25f : sincePull < 0.7f ? 1f - (sincePull - 0.25f) / 0.45f : 0f;
+            var k = LeverTravel(sincePull);
             var frame = Frames[Math.Clamp((int)Math.Round(Math.Clamp(k, 0f, 1f) * (Frames.Count - 1)), 0, Frames.Count - 1)];
             if (_leverImage.sprite != frame) _leverImage.sprite = frame;
             return;
@@ -1332,6 +1497,33 @@ internal static class GambleShop
         _leverBall.anchoredPosition = hub + new Vector2(0f, height * LeverReach);
         var near = 1f + 0.22f * (1f - Math.Min(1f, Math.Abs(height)));
         _leverBall.localScale = new Vector3(near, near, 1f);
+    }
+
+    /// <summary>
+    /// The handle's travel (0 up, 1 pulled) <paramref name="t"/> s after a pull, with follow-through: it slams down
+    /// (ease-in, 0.2 s), bounces off the end stop, springs back up and overshoots a little past the top before it settles.
+    /// </summary>
+    private static float LeverTravel(float t)
+    {
+        if (t < 0f) return 0f;
+        if (t < 0.2f) { var u = t / 0.2f; return u * u; }
+        if (t < 0.32f) return 1f - 0.12f * (float)Math.Sin((t - 0.2f) / 0.12f * Math.PI); // bounce off the stop
+        if (t < 0.7f) { var u = (t - 0.32f) / 0.38f; return 1f - (1f - (1f - u) * (1f - u)); } // spring back up
+        if (t < 0.9f) return 0.07f * (float)Math.Sin((t - 0.7f) / 0.2f * Math.PI); // settles at the top
+        return 0f;
+    }
+
+    private static float _nextGlint;
+
+    /// <summary>While pulls are left and nothing spins, a glint runs over the lever ball every few seconds.</summary>
+    private static void AnimateLeverGlint(float now)
+    {
+        if (_spinning || !_leverPlaced || Charges.Left <= 0 || now < _nextGlint) return;
+        _nextGlint = now + 2.6f;
+        var panel = NetworkSingleton<StoreManager>.Instance?.storePanel;
+        if (panel == null || !LeverAndCards(out _, out var lever) || lever.Height < 10f) return;
+        var ball = new Vector2(lever.CentreX - lever.Width * 0.06f, lever.MaxY - lever.Height * 0.19f);
+        GambleFx.Glint(panel.transform, ball, lever.Width * 0.32f);
     }
 
     private static RectTransform ArtImage(Transform parent, string name, Sprite? sprite, Vector2 size, Color fallback, Vector2 pivot)
@@ -1355,7 +1547,7 @@ internal static class GambleShop
     }
 
     private static readonly List<Pop> Pops = new();
-    private const float PopSeconds = 1.5f;
+    private const float PopSeconds = 1.05f;
 
     /// <summary>
     /// The result word over a landed card ("UP", "x1.5", "DOWN", "DUD"): it slams in with an overshoot, a soft glow in
@@ -1427,18 +1619,20 @@ internal static class GambleShop
                 continue;
             }
 
-            // slam in: 0.25 -> 1.3 in 0.1, settle to 1 by 0.25 (an overshoot reads as impact)
-            var scale = t < 0.07f ? 0.25f + 1.05f * EaseOutCubic(t / 0.07f) : t < 0.2f ? 1.3f - 0.3f * EaseOutCubic((t - 0.07f) / 0.13f) : 1f;
+            // a stamp: 1.6 -> 0.94 in 0.15 s, settles to 1 by 0.22 s, holds, and is gone by ~1 s so the card is
+            // clean when the player reads it
+            var sec = t * PopSeconds;
+            var scale = sec < 0.15f ? 1.6f - 0.66f * EaseOutCubic(sec / 0.15f) : sec < 0.22f ? 0.94f + 0.06f * EaseOutCubic((sec - 0.15f) / 0.07f) : 1f;
             var win = pop.Kind <= 1;
-            var drift = t < 0.55f ? 0f : EaseInCubic((t - 0.55f) / 0.45f);
-            var y = win ? 60f * drift : -30f * EaseOutCubic(Math.Max(0f, (t - 0.15f) / 0.85f));
+            var drift = sec < 0.7f ? 0f : EaseInCubic((sec - 0.7f) / 0.35f);
+            var y = win ? 30f * drift : -15f * drift;
             var x = pop.Kind == 3 ? 16f * (float)Math.Sin(t * 60f) * Math.Max(0f, 1f - t * 3f) : 0f; // a dud rattles
-            var tilt = win ? 0f : -7f * EaseOutCubic(Math.Min(1f, t / 0.4f));
+            var tilt = win ? 0f : -6f * EaseOutCubic(Math.Min(1f, sec / 0.2f)); // a loss lands askew
             if (pop.Kind == 1) scale *= 1f + 0.06f * (float)Math.Sin(t * 28f) * Math.Max(0f, 1f - t); // the jackpot throbs
             pop.Rect.localScale = new Vector3(scale, scale, 1f);
             pop.Rect.localRotation = Quaternion.Euler(0f, 0f, tilt);
             pop.Rect.anchoredPosition = pop.Home + new Vector2(x, y);
-            var alpha = t < 0.7f ? 1f : 1f - (t - 0.7f) / 0.3f;
+            var alpha = sec < 0.04f ? sec / 0.04f : sec < 0.75f ? 1f : Math.Max(0f, 1f - (sec - 0.75f) / 0.3f);
             if (pop.Label != null) pop.Label.alpha = alpha;
             if (pop.Glow != null)
             {
@@ -1690,7 +1884,9 @@ internal static class GambleShop
         foreach (var pop in Pops)
             if (pop.Root != null) Object.Destroy(pop.Root);
         Pops.Clear();
+        Drains.Clear();
         GambleFx.Clear();
+        GambleSound.Reset();
         HideToast();
         if (_lever != null) Object.Destroy(_lever);
         _lever = null;

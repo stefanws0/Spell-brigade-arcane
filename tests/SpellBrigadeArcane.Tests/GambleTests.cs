@@ -157,6 +157,20 @@ public class GambleTests
         Assert.Equal("2 up, 1 down", Gamble.Summary(new[] { up, down, up }));
         Assert.Equal("1 down", Gamble.Summary(new[] { down }));
         Assert.Equal("JACKPOT! 2 up", Gamble.Summary(new[] { jackpot, up }));
+        Assert.Equal("x1.5! 1 up, 1 down", Gamble.Summary(new[] { jackpot, down }));
+        Assert.Equal("JACKPOT! 3 up", Gamble.Summary(new[] { up, up, up }));
+        Assert.Equal("2 up", Gamble.Summary(new[] { up, up }));
+    }
+
+    [Fact]
+    public void Tease_HoldsTheLastReelOnlyAfterAllWins()
+    {
+        var up = Gamble.Resolve(Gamble.Common, false, 0.0, false);
+        var down = Gamble.Resolve(Gamble.Rare, false, 0.99, false);
+        Assert.True(Gamble.Tease(new[] { up, up, down }));
+        Assert.False(Gamble.Tease(new[] { up, down, up }));
+        Assert.False(Gamble.Tease(new[] { up, up }));
+        Assert.True(Gamble.StopTime(2) - Gamble.StopTime(1) > Gamble.StopTime(1) - Gamble.StopTime(0)); // the last reel is stretched
     }
 
     [Fact]
