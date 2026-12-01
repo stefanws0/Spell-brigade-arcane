@@ -82,6 +82,9 @@ internal static class KitSelfTest
         Check(MissionBonuses.MinionDamagePercent == 0f && !MissionBonuses.BloodthirstActive,
             FormattableString.Invariant($"locked Minionmancer gives nothing (minion Damage +{MissionBonuses.MinionDamagePercent:0.#}%, Bloodthirst {MissionBonuses.BloodthirstActive})"));
         Check(MissionBonuses.CollectorActive && MissionBonuses.GambleCharges > 0, "Collector and Gamble still work");
+        Check(IconSprites.Icon(ArcaneId.Collector) != null && IconSprites.Glow(ArcaneId.Collector) != null
+              && IconSprites.Icon(ArcaneId.Gamble) != null && IconSprites.Glow(ArcaneId.Gamble) != null,
+            "Collector and Gamble have their own emblems and Mastered glows");
         var pullsBefore = GambleApi.PullsLeft;
         Check(GambleApi.CanGamble && GambleApi.AddPull("self-test") && GambleApi.PullsLeft == pullsBefore + 1,
             $"GambleApi.AddPull gives one more pull ({pullsBefore} -> {GambleApi.PullsLeft})");
