@@ -12,7 +12,7 @@ public static class ShopFit
     public const float Margin = 0.02f;
 
     /// <summary>Never shrink below this, so the buttons stay readable on very small windows.</summary>
-    public const float MinScale = 0.6f;
+    public const float MinScale = 0.45f; // r26: 5:4 screens need about 0.5
 
     /// <summary>The scale (1 = as the game lays it out) that puts the grid's right edge at <paramref name="limit"/> minus a margin.</summary>
     public static float Scale(float left, float right, float limit)
@@ -37,8 +37,15 @@ public static class ShopFit
         if (width <= 0f) return (1f, left);
         var start = Math.Max(left, edge);
         var room = limit - start - width * Margin;
-        var scale = room >= width ? 1f : Math.Max(MinScale, room / width);
-        return (scale, start);
+        if (room >= width) return (1f, start);
+        // shrinking a lot: give up the game's left padding and start at the screen margin, for bigger buttons
+        if (room / width < 0.8f && start > edge)
+        {
+            start = edge;
+            room = limit - start - width * Margin;
+        }
+
+        return (Math.Max(MinScale, room / width), start);
     }
 
     /// <summary>How far to move something scaled by <paramref name="scale"/> around <paramref name="pivot"/> so that <paramref name="keep"/> stays put.</summary>

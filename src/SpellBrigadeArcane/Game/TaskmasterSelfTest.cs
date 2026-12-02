@@ -794,7 +794,15 @@ internal static class TaskmasterSelfTest
         }
 
         yield return 0.15f;
-        Check(TaskUpgrades.StoneNow == 0, F($"dead stone enemies drop the stone skin before their death effect ({TaskUpgrades.StoneNow} still stone)"));
+        // r26: StoneNow also counted live crabs caught in the same wave, so the check flipped run to run; count the ticks only
+        var stillStone = 0;
+        foreach (var t in ticks)
+        {
+            var h = t == null ? null : Health(t);
+            if (h != null && TaskUpgrades.IsStone(h)) stillStone++;
+        }
+
+        Check(stillStone == 0, F($"dead stone enemies drop the stone skin before their death effect ({stillStone} of {ticks.Count} ticks still stone)"));
         Capture("petrified-ticks-explode");
         yield return 0.35f;
         Capture("petrified-ticks-explode-2");

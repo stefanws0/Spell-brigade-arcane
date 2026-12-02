@@ -851,6 +851,14 @@ internal static class TaskUpgrades
     public static int Waves, Stoned;
     public static int StoneNow => Stone.Count;
 
+    /// <summary>Self-test: is this enemy (by its health) still held in stone?</summary>
+    public static bool IsStone(HealthContainer health)
+    {
+        foreach (var held in Stone.Values)
+            if (held.Health != null && !held.Health.WasCollected && held.Health.Pointer == health.Pointer) return true;
+        return false;
+    }
+
     private sealed class StoneHold
     {
         public FreezeStateHandler? Freeze;
