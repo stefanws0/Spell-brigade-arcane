@@ -334,7 +334,7 @@ internal static class TaskmasterSelfTest
         yield return 0.25f;
         var travel = KnockTravel();
         Check(TaskUpgrades.Lures > lures && TaskUpgrades.Lured > 0, $"the altar lured enemies ({TaskUpgrades.Lured} pulls)");
-        Check(travel > 2f, F($"lured enemies were pulled toward the altar ({travel:0.#} units inward, mean distance {before:0.#} -> {MeanDistance(enemies, center):0.#})"));
+        Check(travel > 5f, F($"lured enemies were pulled toward the altar ({travel:0.#} units inward, mean distance {before:0.#} -> {MeanDistance(enemies, center):0.#})"));
 
         // levels: kill one on the altar, the sacrifice counts 1.25x
         var progress = sacrifice!.progress.Value;

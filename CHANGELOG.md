@@ -5,7 +5,7 @@
 - Taskmaster is for sale in the seventh tier. Each level makes side objectives go faster (up to +25%): capture circles fill faster while you stand in them, altar sacrifices count for more, herded llamas walk faster, cores push harder, the sludge zone needs less cleaning and your hits on the hunt target count for more. Objectives with only a timer (items, statues, pillars) get that much more time instead.
 - Taskmaster Mastery, Objective Upgrades: every side objective gets a helper.
   - Capture, circle pulse: a circle that is half full pulses every 3 s, hurting and knocking back enemies around it.
-  - Sacrifice, altar lure: every 4 s the altar pulls nearby enemies toward it.
+  - Sacrifice, altar lure: every 4 s the altar drags nearby enemies toward it on glowing tethers, in the altar's own colour.
   - Herding: charmed llamas follow 1.5x as fast and stay in the pen once they reach it (left to the Llama Pen mod when that is installed).
   - Push, crab goalkeepers: six crabs stand around the zone; when a core comes near it, the nearest one dashes out and kicks it in.
   - Collect, treasure sniffer: a small crab runs to the nearest item and waits next to it.

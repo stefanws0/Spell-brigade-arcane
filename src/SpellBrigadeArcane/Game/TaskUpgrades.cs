@@ -68,6 +68,7 @@ internal static class TaskUpgrades
         foreach (var splash in Splashes) if (splash != null) Object.Destroy(splash);
         Splashes.Clear();
         _sniffer = null;
+        _altarColour = null;
         HuntHealth = null;
         _petrified = null;
         _clean = null;
@@ -421,18 +422,54 @@ internal static class TaskUpgrades
         var center = altar.transform.position;
         var inner = Math.Max(1.5f, altar.radius * 0.8f);
         Lures++;
-        TaskFx.Ring(center, TaskmasterRules.LureRadius, inner, 0.7f, TaskFx.Violet, 0.4f);
-        TaskFx.Ring(center, TaskmasterRules.LureRadius * 0.7f, inner, 0.55f, new Color(0.9f, 0.7f, 1f, 0.7f), 0.2f);
+        var tint = AltarColour(altar);
+        TaskFx.Ring(center, TaskmasterRules.LureRadius, inner, 0.9f, tint, 0.45f);
+        TaskFx.Ring(center, TaskmasterRules.LureRadius * 0.7f, inner, 0.7f, Color.Lerp(tint, Color.white, 0.4f), 0.2f);
         foreach (var (enemy, _, distance) in EnemiesNear(center, TaskmasterRules.LureRadius))
         {
             if (distance <= inner) continue;
             var p = enemy.transform.position;
             var (dx, dz) = TaskmasterRules.Direction(p.x, p.z, center.x, center.z);
             var seconds = Math.Min(TaskmasterRules.LureSeconds, (distance - inner) / TaskmasterRules.LureSpeed);
-            if (Knock(enemy, new Vector3(dx, 0f, dz), TaskmasterRules.LureSpeed, seconds)) Lured++;
+            if (!Knock(enemy, new Vector3(dx, 0f, dz), TaskmasterRules.LureSpeed, seconds)) continue;
+            Lured++;
+            TaskFx.Tether(enemy.transform, center, seconds + 0.15f, tint);
         }
 
         if (Lures <= 3) ModLog.Info($"Taskmaster: altar lure #{Lures} ({Lured} enemy pull(s) so far).");
+    }
+
+    private static Color? _altarColour;
+
+    /// <summary>The sacrifice area's own colour (its first clearly coloured material); red-orange if none is found.</summary>
+    private static Color AltarColour(SacrificePoint altar)
+    {
+        if (_altarColour != null) return _altarColour.Value;
+        var picked = new Color(1f, 0.35f, 0.2f, 1f);
+        var from = "default red-orange";
+        foreach (var r in altar.GetComponentsInChildren<Renderer>(true))
+        {
+            if (r == null) continue;
+            foreach (var m in r.sharedMaterials)
+            {
+                if (m == null) continue;
+                foreach (var prop in new[] { "_BaseColor", "_Color", "_TintColor", "_EmissionColor", "_MainColor" })
+                {
+                    if (!m.HasProperty(prop)) continue;
+                    var c = m.GetColor(prop);
+                    Color.RGBToHSV(c, out _, out var sat, out var val);
+                    if (sat < 0.35f || val < 0.25f) continue;
+                    picked = new Color(c.r / Math.Max(c.maxColorComponent, 0.001f), c.g / Math.Max(c.maxColorComponent, 0.001f), c.b / Math.Max(c.maxColorComponent, 0.001f), 1f);
+                    from = $"{r.name}/{m.name}.{prop}";
+                    goto found;
+                }
+            }
+        }
+
+        found:
+        _altarColour = picked;
+        ModLog.Info($"Taskmaster: altar lure colour {picked} from {from}.");
+        return picked;
     }
 
     // ================================================================================================================

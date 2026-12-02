@@ -105,6 +105,46 @@ internal static class TaskFx
 
     public static int BeamCount => Beams.Count;
 
+    private static readonly List<(LineRenderer Line, Transform Target, Vector3 Anchor, float Start, float Seconds, Color Color)> Tethers = new();
+
+    /// <summary>A glowing line from a moving thing to a fixed point that fades out (an enemy being dragged to the altar).</summary>
+    public static void Tether(Transform target, Vector3 anchor, float seconds, Color color)
+    {
+        try
+        {
+            var line = Line("TaskmasterTether", 2, 0.18f, color, false);
+            if (line == null) return;
+            Tethers.Add((line, target, anchor + Vector3.up * 0.6f, Time.time, Math.Max(0.1f, seconds), color));
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("taskfx-tether", $"Taskmaster: a tether effect failed ({ex.GetType().Name}: {ex.Message}).");
+        }
+    }
+
+    private static void UpdateTethers(float now)
+    {
+        for (var i = Tethers.Count - 1; i >= 0; i--)
+        {
+            var t = Tethers[i];
+            var k = (now - t.Start) / t.Seconds;
+            if (k >= 1f || t.Line == null || t.Target == null)
+            {
+                if (t.Line != null) Object.Destroy(t.Line.gameObject);
+                Tethers.RemoveAt(i);
+                continue;
+            }
+
+            t.Line.SetPosition(0, t.Target.position + Vector3.up * 0.6f);
+            t.Line.SetPosition(1, t.Anchor);
+            var c = t.Color;
+            c.a = 1f - k * k;
+            t.Line.startColor = c;
+            c.a *= 0.3f;
+            t.Line.endColor = c;
+        }
+    }
+
     /// <summary>A line the caller keeps and moves itself (markers that follow something); destroy its GameObject when done.</summary>
     public static LineRenderer? Persistent(string name, int points, float width, Color color, bool loop) => Line(name, points, width, color, loop);
 
@@ -129,6 +169,7 @@ internal static class TaskFx
     public static void Update()
     {
         var now = Time.time;
+        UpdateTethers(now);
         for (var i = Rings.Count - 1; i >= 0; i--)
         {
             var ring = Rings[i];
