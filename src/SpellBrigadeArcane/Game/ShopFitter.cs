@@ -11,7 +11,9 @@ using UnityEngine;
 /// </summary>
 internal static class ShopFitter
 {
-    private static readonly Vector3[] Corners = new Vector3[4];
+    // r23: a managed Vector3[] is copied into the game and the corners never came back (every reading was 0);
+    // an Il2Cpp array is the game's own memory, so GetWorldCorners fills it
+    private static readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3> Corners = new(4);
 
     private static IntPtr _container;
     private static Vector3 _baseScale;
@@ -33,11 +35,17 @@ internal static class ShopFitter
     /// <summary>Call while the screen is open. Fits shortly after it opens (its slide-in animation done) and on window resizes.</summary>
     public static void Tick(UpgradeBuyerUI buyer, bool justOpened, float now)
     {
-        if (justOpened || Screen.width != _width || Screen.height != _height) _fitAt = now + 0.4f;
+        // r23 fix: the size is remembered when the change is seen (it used to be only after fitting, so a first
+        // look at any size pushed the fit back forever and it never ran)
+        if (justOpened || Screen.width != _width || Screen.height != _height)
+        {
+            _width = Screen.width;
+            _height = Screen.height;
+            _fitAt = now + 0.4f;
+        }
+
         if (_fitAt < 0f || now < _fitAt) return;
         _fitAt = -1f;
-        _width = Screen.width;
-        _height = Screen.height;
         try
         {
             Fit(buyer);

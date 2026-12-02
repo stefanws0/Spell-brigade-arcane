@@ -279,7 +279,7 @@ internal static class TaskmasterSelfTest
                 yield return WaitFor(() => CollectorBird.PotionsFetched > fetched, 4f);
                 yield return 0.15f;
                 Capture("collector-potion");
-                yield return 0.4f;
+                yield return 1.0f; // r23: at 0.4 s the bird was still on the ground with it
                 Capture("collector-potion-carry");
                 Check(CollectorBird.PotionsFetched > fetched, F($"the bird picked up the far potion ({CollectorBird.PotionsFetched - fetched})"));
                 yield return WaitFor(() => CollectorBird.PotionsDelivered > delivered, 8f);
@@ -363,7 +363,7 @@ internal static class TaskmasterSelfTest
             yield return 1.5f; // the fitter refits 0.4 s after the size changes, on its 0.25 s tick
             var probe = ShopFitter.Probe(buyer);
             Capture($"grid-fit-{w}x{h}");
-            Check(probe != null && probe.Value.Right <= probe.Value.Limit + 1f,
+            Check(probe != null && probe.Value.Right > 1f && probe.Value.Limit > 1f && probe.Value.Right <= probe.Value.Limit + 1f, // r23: 0 vs 0 passed
                 probe == null
                     ? $"grid fit at {w}x{h}: could not measure"
                     : F($"grid fit at {w}x{h} (screen {Screen.width}x{Screen.height}): grid ends at {probe.Value.Right:0}, details text starts at {probe.Value.Limit:0}, scale {ShopFitter.LastScale:0.###}"));

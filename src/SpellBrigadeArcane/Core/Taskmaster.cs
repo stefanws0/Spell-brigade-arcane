@@ -105,7 +105,7 @@ public static class TaskmasterRules
     public const float KickCooldown = 1.2f;
 
     /// <summary>A kick's force as a multiple of the core's own push force (the game's player push).</summary>
-    public const float KickForceFactor = 2.5f;
+    public const float KickForceFactor = 3.2f; // r23: landing on arrival, 2.5 left the core short of the zone
 
     /// <summary>How far behind the core (seen from the zone) the crab stands to kick it.</summary>
     public const float KickStandOff = 1.4f;

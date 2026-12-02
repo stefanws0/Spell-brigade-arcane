@@ -910,7 +910,18 @@ internal static class TaskUpgrades
                 var block = new MaterialPropertyBlock();
                 r.GetPropertyBlock(block);
                 held.Tinted.Add((r, block));
-                r.SetPropertyBlock(new MaterialPropertyBlock());
+                // r23: a clean block alone left them mauve; set the stone's colour slots to the statues' grey
+                var grey = new MaterialPropertyBlock();
+                var shader = stone.shader;
+                for (var p = 0; shader != null && p < shader.GetPropertyCount(); p++)
+                {
+                    if (shader.GetPropertyType(p) != UnityEngine.Rendering.ShaderPropertyType.Color) continue;
+                    var prop = shader.GetPropertyName(p);
+                    if (prop.Contains("Emission")) grey.SetColor(prop, Color.black);
+                    else if (prop.Contains("Color") || prop.Contains("Tint") || prop.Contains("Albedo") || prop.Contains("Base")) grey.SetColor(prop, StoneTintColour);
+                }
+
+                r.SetPropertyBlock(grey);
             }
         }
     }
