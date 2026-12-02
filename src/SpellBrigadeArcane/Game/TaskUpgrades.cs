@@ -752,6 +752,9 @@ internal static class TaskUpgrades
         }
     }
 
+    /// <summary>The last knocks (enemy, where it was, which way), for the self-test.</summary>
+    public static readonly List<(Enemy Enemy, Vector3 From, Vector3 Direction)> LastKnocks = new();
+
     /// <summary>Pushes an enemy with the game's own knockback (host). False if it has none.</summary>
     public static bool Knock(Enemy enemy, Vector3 direction, float speed, float seconds)
     {
@@ -764,6 +767,9 @@ internal static class TaskUpgrades
         }
 
         knock.DoKnockback(direction, speed, seconds);
+        ModLog.InfoOnce("tm-knock-" + enemy.EnemyType, FormattableString.Invariant($"Taskmaster: {enemy.EnemyType} knockback multiplier {knock.forceMultiplier:0.###}."));
+        if (LastKnocks.Count > 32) LastKnocks.RemoveAt(0);
+        LastKnocks.Add((enemy, enemy.transform.position, direction));
         return true;
     }
 }

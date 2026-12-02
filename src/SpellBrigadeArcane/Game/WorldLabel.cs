@@ -22,8 +22,20 @@ internal sealed class WorldLabel
         {
             var root = new GameObject(name);
             var text = root.AddComponent<TextMeshPro>();
+            // a TextMeshPro made from code has no font in this game: borrow the game's own
+            var sample = Object.FindObjectOfType<TMP_Text>();
+            if (sample != null && sample.font != null)
+            {
+                text.font = sample.font;
+                ModLog.InfoOnce("world-label-font", $"WorldLabel: using the game's font '{sample.font.name}'.");
+            }
+            else
+            {
+                ModLog.WarnOnce("world-label-nofont", "WorldLabel: no game font found; floating text may be invisible.");
+            }
+
             text.alignment = TextAlignmentOptions.Center;
-            text.fontSize = 5f;
+            text.fontSize = 10f;
             text.color = color;
             text.outlineWidth = 0.2f;
             text.outlineColor = new Color32(0, 0, 0, 255);

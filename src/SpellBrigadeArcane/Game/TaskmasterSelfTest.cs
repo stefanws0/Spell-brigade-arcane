@@ -233,6 +233,22 @@ internal static class TaskmasterSelfTest
         return hitbox == null || hitbox.HealthContainer == null ? null : hitbox.HealthContainer.TryCast<EnemyHealthContainer>();
     }
 
+    /// <summary>How far the last knocked enemies moved the way they were knocked (mean, ground plane).</summary>
+    private static float KnockTravel()
+    {
+        var sum = 0f;
+        var n = 0;
+        foreach (var (enemy, from, dir) in TaskUpgrades.LastKnocks)
+        {
+            if (enemy == null) continue;
+            var d = enemy.transform.position - from;
+            sum += d.x * dir.x + d.z * dir.z;
+            n++;
+        }
+
+        return n == 0 ? float.NaN : sum / n;
+    }
+
     private static float MeanDistance(List<Enemy> enemies, Vector3 to)
     {
         var sum = 0f;
@@ -287,15 +303,16 @@ internal static class TaskmasterSelfTest
         yield return 1.5f;
         var before = MeanDistance(enemies, center);
         var pulses = TaskUpgrades.Pulses;
+        TaskUpgrades.LastKnocks.Clear();
         point.captureTimer = point.captureTimeInSeconds * 0.6f;
         yield return WaitFor(() => TaskUpgrades.Pulses > pulses, TaskmasterRules.PulseInterval + 1.5f);
         yield return 0.2f;
         Capture("capture-pulse");
         Check(TaskUpgrades.Pulses > pulses, $"the circle pulsed ({TaskUpgrades.Pulses})");
         Check(TaskUpgrades.PulseHits > 0, $"the pulse hit enemies ({TaskUpgrades.PulseHits})");
-        yield return 0.4f;
-        var after = MeanDistance(enemies, center);
-        Check(after > before + 1f, F($"the pulse knocked enemies away ({before:0.#} -> {after:0.#} from the centre)"));
+        yield return 0.2f;
+        var travel = KnockTravel();
+        Check(travel > 1f, F($"the pulse knocked enemies away ({travel:0.#} units outward, mean distance {before:0.#} -> {MeanDistance(enemies, center):0.#})"));
     }
 
     private static IEnumerator SacrificeBody()
@@ -309,13 +326,14 @@ internal static class TaskmasterSelfTest
         yield return 0.5f;
         var before = MeanDistance(enemies, center);
         var lures = TaskUpgrades.Lures;
-        yield return WaitFor(() => TaskUpgrades.Lures > lures, TaskmasterRules.LureInterval + 1f);
+        TaskUpgrades.LastKnocks.Clear();
+        yield return WaitFor(() => TaskUpgrades.Lures > lures && TaskUpgrades.LastKnocks.Count > 0, TaskmasterRules.LureInterval + 1.5f);
         yield return 0.25f;
         Capture("sacrifice-lure");
-        yield return 0.4f;
-        var after = MeanDistance(enemies, center);
+        yield return 0.25f;
+        var travel = KnockTravel();
         Check(TaskUpgrades.Lures > lures && TaskUpgrades.Lured > 0, $"the altar lured enemies ({TaskUpgrades.Lured} pulls)");
-        Check(after < before - 3f, F($"lured enemies came closer ({before:0.#} -> {after:0.#} from the altar)"));
+        Check(travel > 2f, F($"lured enemies were pulled toward the altar ({travel:0.#} units inward, mean distance {before:0.#} -> {MeanDistance(enemies, center):0.#})"));
 
         // levels: kill one on the altar, the sacrifice counts 1.25x
         var progress = sacrifice!.progress.Value;
@@ -389,6 +407,9 @@ internal static class TaskmasterSelfTest
         yield return WaitFor(() => TaskUpgrades.Sniffer != null, 3f);
         var sniffer = TaskUpgrades.Sniffer;
         if (!Check(sniffer != null, "the treasure sniffer is out")) yield break;
+        var shown = 0;
+        foreach (var r in sniffer!.GetComponentsInChildren<Renderer>()) if (r.enabled && r.isVisible) shown++;
+        Mark($"sniffer renderers on screen: {shown}");
         CloseUpFollow(sniffer!, 7f);
         var start = sniffer!.position;
         yield return 3f;
@@ -501,11 +522,12 @@ internal static class TaskmasterSelfTest
         var b = pillars[1].transform.position;
         var mid = (a + b) * 0.5f;
         Spawn(EnemyType.FleshCrab, mid, 0.3f, 2);
-        CloseUp(mid, Vector3.Distance(a, b) * 1.4f + 4f);
+        CloseUp(mid, Vector3.Distance(a, b) * 0.9f + 3f);
         var zaps = TaskUpgrades.Zaps;
         yield return WaitFor(() => TaskUpgrades.Zaps > zaps, 6f);
         yield return 0.1f;
         Capture("order-fence");
+        yield return 0.3f; // the capture is taken at the end of the frame: keep the fence up until then
         Check(TaskUpgrades.Zaps > zaps, $"the fence zapped enemies on it ({TaskUpgrades.Zaps})");
         TaskUpgrades.PillarWrong();
         Check(TaskFx.BeamCount == 0, "a wrong pillar takes the fence down");

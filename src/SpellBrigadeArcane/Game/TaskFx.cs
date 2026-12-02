@@ -200,12 +200,40 @@ internal static class TaskFx
                 return null;
             }
 
-            var copy = Object.Instantiate(visuals.gameObject);
+            // copied under an inactive holder, so the model's own scripts never wake up (no Awake/OnEnable/OnDisable)
+            var holder = new GameObject("TaskmasterHolder");
+            holder.SetActive(false);
+            var copy = Object.Instantiate(visuals.gameObject, holder.transform);
             copy.name = name;
-            foreach (var collider in copy.GetComponentsInChildren<Collider>(true)) Object.Destroy(collider);
-            foreach (var behaviour in copy.GetComponentsInChildren<MonoBehaviour>(true)) Object.Destroy(behaviour);
-            copy.transform.localScale = visuals.lossyScale * scale;
+            foreach (var collider in copy.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(collider);
+            foreach (var behaviour in copy.GetComponentsInChildren<MonoBehaviour>(true)) Object.DestroyImmediate(behaviour);
+            copy.transform.SetParent(null, false);
+            Object.Destroy(holder);
+            var size = visuals.lossyScale;
+            if (size.x < 0.05f || size.y < 0.05f || size.z < 0.05f) size = Vector3.one; // a model that grows in when it spawns
+            copy.transform.localScale = size * scale;
             copy.SetActive(true);
+            var renderers = copy.GetComponentsInChildren<Renderer>(true);
+            var shown = 0;
+            foreach (var renderer in renderers)
+            {
+                if (renderer.enabled && renderer.gameObject.activeInHierarchy) shown++;
+            }
+
+            if (shown == 0)
+            {
+                // the game turns this model on when it spawns: switch its renderers on ourselves
+                foreach (var renderer in renderers)
+                {
+                    renderer.enabled = true;
+                    for (var t = renderer.transform; t != null && t != copy.transform; t = t.parent) t.gameObject.SetActive(true);
+                }
+            }
+
+            var animator = copy.GetComponentInChildren<Animator>(true);
+            if (animator != null) animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            ModLog.InfoOnce("taskfx-creature-info-" + type, FormattableString.Invariant(
+                $"Taskmaster: {type} model copy: {renderers.Length} renderer(s), {shown} shown as copied, prefab scale {visuals.lossyScale.x:0.###}, used {copy.transform.localScale.x:0.###}, animator {(animator == null ? "none" : "yes")}."));
             _made++;
             return copy;
         }
