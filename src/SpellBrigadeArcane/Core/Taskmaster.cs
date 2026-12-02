@@ -188,6 +188,10 @@ public static class TaskmasterRules
     /// <summary>Altar lure pulls enemies this far into the altar's area (share of its radius).</summary>
     public const float LureInnerShare = 0.35f;
 
+    /// <summary>Friendly mushrooms walk to the player at this speed (m/s) and stop this close.</summary>
+    public const float ShySpeed = 6f;
+    public const float ShyStopDistance = 1.5f;
+
     // --- Herding pen (ported from the Llama Pen mod) ------------------------------------------------------------------
 
     /// <summary>A llama still walking this long after its decharm is stopped (its pen spot was probably unreachable).</summary>

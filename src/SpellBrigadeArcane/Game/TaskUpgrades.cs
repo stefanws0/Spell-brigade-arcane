@@ -552,12 +552,16 @@ internal static class TaskUpgrades
                 if (Charmed <= 3) ModLog.Info($"Taskmaster: a shy mushroom stops fleeing and comes to you (navigator {(shy == null ? "not found" : "found")}, agent {(agent == null ? "none" : agent.isOnNavMesh ? "on navmesh" : "off navmesh")}).");
             }
 
-            if (!Cool.TryUse(item.GetInstanceID() ^ 0x5151, now, 0.3f)) continue;
-            if (nav != null && !nav.IsNavigationActive) nav.StartMoving();
-            if (agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh)
+            // walk it to the player ourselves (its navigator only knows how to run away)
+            var from = item.GetPosition();
+            var to = player.Value;
+            var gap = new Vector3(to.x - from.x, 0f, to.z - from.z);
+            if (gap.magnitude > TaskmasterRules.ShyStopDistance)
             {
-                agent.isStopped = false;
-                agent.SetDestination(player.Value);
+                var next = from + gap.normalized * Math.Min(gap.magnitude, TaskmasterRules.ShySpeed * dt);
+                if (UnityEngine.AI.NavMesh.SamplePosition(next, out var hit, 3f, UnityEngine.AI.NavMesh.AllAreas)) next = hit.position;
+                item.SetPosition(next);
+                if (agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh) agent.Warp(next);
             }
 
             if (Cool.TryUse(item.GetInstanceID() ^ 0x5252, now, 1.5f)) TaskFx.Ring(item.transform.position, 0.2f, 1.2f, 0.5f, TaskFx.Green, 0.12f);

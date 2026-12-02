@@ -144,6 +144,13 @@ internal static class OrderSpare
 
             order.UpdateCompletionRpc((int)Math.Round(shot.Progress));
             var pillars = order.interactableObjects;
+            for (var i = 0; pillars != null && i < pillars.Count; i++)
+            {
+                // the wrong pillar (and any reset one) goes back to idle so it can be pressed again
+                if (pillars[i] == null || shot.Lit.Contains(i) || pillars[i].state == OrderObjectiveInteractableState.Idle) continue;
+                pillars[i].SetStateRpc(OrderObjectiveInteractableState.Idle, false);
+            }
+
             foreach (var i in shot.Lit)
             {
                 if (pillars == null || i >= pillars.Count || pillars[i] == null) continue;
@@ -159,6 +166,7 @@ internal static class OrderSpare
             ModLog.Info(FormattableString.Invariant($"Taskmaster: wrong pillar forgiven (spare mistake used): step {shot.Seq}, progress {now:0.##} (was {shot.Progress:0.##}), {shot.Lit.Count} pillar(s) lit again, fence {shot.Fence.Count} pillar(s)."));
             _last = Take(order, order.completionTracker == null ? shot.Progress : order.completionTracker.CurrentProgress);
             _lastWrongAt = -100f;
+            _incorrectSeen = false;
         }
         catch (Exception ex)
         {
