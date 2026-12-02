@@ -223,11 +223,11 @@ internal static class Taskmaster
         Switches.Force(upgrade, state);
         var text = $"{TaskmasterRules.Title(upgrade)} ({upgrade}) test switch {(state ? "ON" : "off")}";
         if (!state || !start) return text + ".";
+        if (upgrade == TaskUpgrade.Nest) return text + "; the game has no Nest objective (only its name), so nothing to start.";
         var director = ObjectiveDirector.Instance;
         if (director == null) return text + "; not in a run.";
         if (!director.IsServer) return text + "; only the host can start objectives.";
         if (director.ActiveObjective != null) return text + "; an objective is already running.";
-        if (upgrade == TaskUpgrade.Nest) return text + "; the game has no Nest objective (only its name), so nothing to start.";
         if (!Enum.TryParse<Objective>(TaskmasterRules.ObjectiveName(upgrade), out var type)) return text + "; unknown objective.";
         if (_endedAt >= 0f && Time.time - _endedAt < 4f) return text + "; the last objective is still clearing away, try again in a few seconds.";
         var started = director.StartObjective(type);

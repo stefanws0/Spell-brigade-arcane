@@ -475,6 +475,15 @@ internal static class TaskUpgrades
 
     private static Color? _altarColour;
 
+    /// <summary>True when the material's shader has this property as a colour (GetColor on anything else makes Unity warn).</summary>
+    private static bool IsColourProperty(Material m, string prop)
+    {
+        var shader = m.shader;
+        if (shader == null) return false;
+        var index = shader.FindPropertyIndex(prop);
+        return index >= 0 && shader.GetPropertyType(index) == UnityEngine.Rendering.ShaderPropertyType.Color;
+    }
+
     /// <summary>The sacrifice area's own colour (its first clearly coloured material); red-orange if none is found.</summary>
     private static Color AltarColour(SacrificePoint altar)
     {
@@ -502,7 +511,7 @@ internal static class TaskUpgrades
                 if (m == null) continue;
                 foreach (var prop in new[] { "_BaseColor", "_Color", "_TintColor", "_EmissionColor", "_MainColor" })
                 {
-                    if (!m.HasProperty(prop)) continue;
+                    if (!IsColourProperty(m, prop)) continue;
                     var c = m.GetColor(prop);
                     Color.RGBToHSV(c, out _, out var sat, out var val);
                     if (sat < 0.35f || val < 0.25f) continue;

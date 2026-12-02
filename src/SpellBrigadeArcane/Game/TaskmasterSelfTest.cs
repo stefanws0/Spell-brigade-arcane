@@ -168,8 +168,9 @@ internal static class TaskmasterSelfTest
         Taskmaster.OwnerEverywhere = false;
         Taskmaster.Switches.Force(upgrade, false);
         EndObjective();
+        yield return 3.5f; // let the game's end sequence finish (Push hides its cores) before clearing spawns
         ClearEnemies();
-        yield return 5f;
+        yield return 1.5f;
     }
 
     private static bool EndObjective()
@@ -371,9 +372,14 @@ internal static class TaskmasterSelfTest
         Mark(F($"llama follow speed {lama.followSpeed:0.##}"));
         Check(TaskUpgrades.Summary() != null && lama.followSpeed > 0f, "llama has a follow speed");
         var zone = lama.GetZonePosition();
-        lama.transform.position = zone;
         CloseUp(zone, HerdingObjectiveManager.ZoneRadius * 3f);
-        yield return 1.5f;
+        // hold the llama in the zone until the pen notices (its own movement can carry it back out)
+        yield return WaitFor(() =>
+        {
+            if (lama != null && !lama.WasCollected) lama.transform.position = zone;
+            return Taskmaster.LlamaPenInstalled || TaskUpgrades.Decharmed > 0;
+        }, 5f);
+        yield return 0.5f;
         Capture("herding-pen");
         if (Taskmaster.LlamaPenInstalled)
         {
