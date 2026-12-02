@@ -35,6 +35,7 @@ internal static class TaskmasterSelfTest
             Step("Petrified: stone wave", 965, () => Run(TaskUpgrade.Petrified, PetrifiedBody));
             Step("Clean: spell splashes", 970, () => Run(TaskUpgrade.Clean, CleanBody));
             Step("Order: lightning fence", 975, () => Run(TaskUpgrade.Order, OrderBody));
+            Step("VFX survey (after every objective has loaded its art)", 984, Survey);
             Step("cleanup", 985, Cleanup);
             ModLog.Info("TaskmasterSelfTest: steps registered with the Test Kit.");
         }
@@ -71,6 +72,12 @@ internal static class TaskmasterSelfTest
     private static string F(FormattableString s) => FormattableString.Invariant(s);
 
     // ---------------------------------------------------------------------------------------------------- frame
+
+    private static IEnumerator Survey()
+    {
+        yield return null;
+        Check(VfxSurvey.Run() > 0, $"game effects surveyed ({VfxSurvey.FilePath})");
+    }
 
     private static IEnumerator Setup()
     {
