@@ -260,11 +260,16 @@ internal static class TaskmasterSelfTest
             {
                 var fetched = CollectorBird.PotionsFetched;
                 var delivered = CollectorBird.PotionsDelivered;
-                spawner!.SpawnPickup(player!.Value + new Vector3(12f, 0f, 0f), Quaternion.identity, prefab!);
-                CloseUp(player.Value + new Vector3(6f, 0f, 0f), 14f);
-                yield return WaitFor(() => CollectorBird.PotionsFetched > fetched, 10f);
-                yield return 0.3f;
+                var potionAt = player!.Value + new Vector3(12f, 0f, 0f);
+                spawner!.SpawnPickup(potionAt, Quaternion.identity, prefab!);
+                CloseUp(potionAt, 7f); // r20: Stefan wants to see the grab itself, close up
+                yield return WaitFor(() => CollectorBird.BirdAt != null && Vector3.Distance(CollectorBird.BirdAt.Value, potionAt) < 4f, 10f);
+                Capture("collector-potion-approach");
+                yield return WaitFor(() => CollectorBird.PotionsFetched > fetched, 4f);
+                yield return 0.15f;
                 Capture("collector-potion");
+                yield return 0.4f;
+                Capture("collector-potion-carry");
                 Check(CollectorBird.PotionsFetched > fetched, F($"the bird picked up the far potion ({CollectorBird.PotionsFetched - fetched})"));
                 yield return WaitFor(() => CollectorBird.PotionsDelivered > delivered, 8f);
                 Check(CollectorBird.PotionsDelivered > delivered, F($"the bird brought the potion to the wizard ({CollectorBird.PotionsDelivered - delivered})"));

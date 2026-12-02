@@ -704,6 +704,39 @@ internal static class TaskUpgrades
     public static EnemyHealthContainer? HuntHealth { get; private set; }
 
     private static IntPtr _frenzyFor;
+    private static EnemyHealthContainer? _huntWatch;
+    private static IntPtr _huntWatchPtr;
+    private static float _huntLastShare = 1f;
+
+    /// <summary>
+    /// The objective ended: r20 found the kill often ends it in the same frame, before a Tick sees the dead target.
+    /// A target at 0 health (or gone after we last saw it nearly dead) counts as killed.
+    /// </summary>
+    public static void HuntEnded(float now)
+    {
+        var watch = _huntWatch;
+        var ptr = _huntWatchPtr;
+        var share = _huntLastShare;
+        _huntWatch = null;
+        _huntWatchPtr = IntPtr.Zero;
+        _huntLastShare = 1f;
+        if (ptr == IntPtr.Zero || ptr == _frenzyFor || !Taskmaster.On(TaskUpgrade.Hunt)) return;
+        bool dead;
+        try
+        {
+            dead = watch == null || watch.WasCollected ? share <= 0.25f : watch.CurrentHealth <= 0f;
+        }
+        catch
+        {
+            dead = share <= 0.25f;
+        }
+
+        if (!dead) return;
+        _frenzyFor = ptr;
+        HuntKills++;
+        ModLog.Info("Taskmaster: the hunt target died as the objective ended; golden frenzy.");
+        Frenzy.Start(now);
+    }
 
     /// <summary>Self-test: the hunt target died with the upgrade on, so the frenzy started.</summary>
     public static int HuntKills;
@@ -714,6 +747,9 @@ internal static class TaskUpgrades
         var health = target == null ? null : target.HealthContainer;
         HuntHealth = health;
         if (target == null || health == null || !Taskmaster.On(TaskUpgrade.Hunt)) return;
+        _huntWatch = health;
+        _huntWatchPtr = target.Pointer;
+        if (health.MaxHealth > 0f) _huntLastShare = health.CurrentHealth / health.MaxHealth;
 
         // golden frenzy: the kill (the dead target lingers through its despawn, so a poll sees it on every PC)
         if (health.CurrentHealth <= 0f)
@@ -806,14 +842,16 @@ internal static class TaskUpgrades
     /// <summary>A renderer that is an effect, not the body: by its object's name or its shader.</summary>
     internal static bool LooksLikeEffect(Renderer r)
     {
+        // r20: "ExplodingTick_Visual" is the tick's body (a baked-animation mesh), so names alone mustn't decide on "explo"
         var name = r.gameObject.name.ToLowerInvariant();
-        if (EffectWords.Any(name.Contains)) return true;
+        if (EffectNames.Any(name.Contains)) return true;
         var m = r.sharedMaterial;
         var shader = m == null || m.shader == null ? "" : m.shader.name.ToLowerInvariant();
-        return EffectWords.Any(shader.Contains) || shader.Contains("particle") || shader.Contains("additive") || shader.Contains("unlit");
+        return EffectShaders.Any(shader.Contains);
     }
 
-    private static readonly string[] EffectWords = { "explo", "vfx", "fx_", "_fx", "ps_", "indicator", "warning", "danger", "glow", "flash", "aura", "shockwave", "trail" };
+    private static readonly string[] EffectNames = { "vfx", "fx_", "_fx", "ps_", "particle", "indicator", "warning", "danger", "glow", "flash", "aura", "shockwave", "trail", "stroke", "background", "_hit", "effect" };
+    private static readonly string[] EffectShaders = { "particle", "additive", "unlit", "magicglow", "revivecone", "glow" };
 
     private static int _tintMisses;
 

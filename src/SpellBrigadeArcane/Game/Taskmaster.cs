@@ -152,6 +152,7 @@ internal static class Taskmaster
 
     private static void End(string why)
     {
+        if (_kind == TaskUpgrade.Hunt) TaskUpgrades.HuntEnded(Time.unscaledTime);
         ModLog.Info($"Taskmaster: objective {_kindName} ended ({why}). {TaskUpgrades.Summary()}");
         TaskUpgrades.End();
         _objective = null;

@@ -133,6 +133,7 @@ internal static class CollectorBird
         var position = ToUnity(brain.Position);
         _bird.transform.position = position;
         Pose(brain, dt, brain.Carried.Count > 0);
+        DiveTrail(brain.State == BirdState.Diving);
         ShowCarried(brain.Carried.Count, now);
 
         if (step.Picked != null)
@@ -145,7 +146,7 @@ internal static class CollectorBird
         {
             if (PotionsByKey.TryGetValue(brain.Carried[i], out var potion) && potion != null)
             {
-                potion.SetPosition(position + new Vector3(0f, -0.8f, 0f)); // the potion hangs under the bird, in view
+                potion.SetPosition(position + new Vector3(0f, -1.2f, 0f)); // the potion hangs under the bird, in view
                 continue;
             }
 
@@ -223,6 +224,31 @@ internal static class CollectorBird
             PotionsByKey[key] = potion;
             if (carried == null || !carried.Contains(key)) Spots.Add(new OrbSpot(key, ToNumerics(potion.GetPosition())));
         }
+    }
+
+    private static TrailRenderer? _trail;
+
+    /// <summary>A short gold streak behind the bird while it dives (the plunge has to read at a glance).</summary>
+    private static void DiveTrail(bool on)
+    {
+        if (_bird == null) return;
+        if (_trail == null)
+        {
+            if (!on) return;
+            var holder = new GameObject("ARC_BirdTrail");
+            holder.transform.SetParent(_bird.transform, false);
+            _trail = holder.AddComponent<TrailRenderer>();
+            _trail.time = 0.25f;
+            _trail.startWidth = 0.55f;
+            _trail.endWidth = 0f;
+            _trail.minVertexDistance = 0.1f;
+            var shader = Shader.Find("Sprites/Default");
+            if (shader != null) _trail.material = new Material(shader);
+            _trail.startColor = new Color(1f, 0.85f, 0.35f, 0.9f);
+            _trail.endColor = new Color(1f, 0.6f, 0.1f, 0f);
+        }
+
+        _trail.emitting = on;
     }
 
     /// <summary>Mastery: every few seconds the bird dives onto the nearest elite or boss and marks it.</summary>
@@ -399,7 +425,8 @@ internal static class CollectorBird
         var targetPitch = -Mathf.Asin(Mathf.Clamp(heading.Y, -1f, 1f)) * Mathf.Rad2Deg * 0.8f;
         var smoothing = 1f - Mathf.Exp(-PoseSmoothing * dt);
         _bank = Mathf.Lerp(_bank, targetBank, smoothing);
-        _pitch = Mathf.Lerp(_pitch, Mathf.Clamp(targetPitch, -MaxPitch, MaxPitch), smoothing);
+        var pitchLimit = brain.State == BirdState.Diving ? 70f : MaxPitch; // r20: the dive read as level flight
+        _pitch = Mathf.Lerp(_pitch, Mathf.Clamp(targetPitch, -pitchLimit, pitchLimit), smoothing);
         _pose.localRotation = Quaternion.Euler(_pitch, 0f, _bank);
 
         var effort = Mathf.Clamp01(brain.Effort + (carrying ? 0.15f : 0f));
