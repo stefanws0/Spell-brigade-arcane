@@ -105,6 +105,20 @@ internal static class TaskFx
 
     public static int BeamCount => Beams.Count;
 
+    /// <summary>A line the caller keeps and moves itself (markers that follow something); destroy its GameObject when done.</summary>
+    public static LineRenderer? Persistent(string name, int points, float width, Color color, bool loop) => Line(name, points, width, color, loop);
+
+    /// <summary>Draws a flat circle into a looped line from <see cref="Persistent"/>.</summary>
+    public static void Circle(LineRenderer line, Vector3 center, float radius)
+    {
+        var n = line.positionCount;
+        for (var i = 0; i < n; i++)
+        {
+            var a = i * Mathf.PI * 2f / n;
+            line.SetPosition(i, center + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius));
+        }
+    }
+
     public static void ClearBeams()
     {
         foreach (var beam in Beams) beam.Destroy();

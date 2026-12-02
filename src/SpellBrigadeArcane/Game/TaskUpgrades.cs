@@ -76,6 +76,8 @@ internal static class TaskUpgrades
         _clean = null;
         _label?.Destroy();
         _label = null;
+        _markRing = null;
+        _markBeam = null;
         _lastProgress = -1f;
         _lastStatue = -100f;
         Pulses = PulseHits = Lures = Lured = Kicks = Decharmed = Bites = Statues = Paints = Zaps = ScaledHits = 0;
@@ -244,7 +246,6 @@ internal static class TaskUpgrades
             {
                 var body = Taskmaster.Identity?.currentGameplayPlayer;
                 var pusher = body == null ? null : body.GetComponent<GameplayPlayer>();
-                if (pusher != null) core.SetLastPusherId(pusher);
                 core.PlayPushFeedbackRpc();
             }
             catch (Exception ex)
@@ -415,11 +416,10 @@ internal static class TaskUpgrades
 
         if (_sniffer == null)
         {
-            _sniffer = TaskFx.Creature(EnemyType.Hoarder, "TaskmasterSniffer", 0.55f);
+            _sniffer = TaskFx.Creature(EnemyType.Crabling, "TaskmasterSniffer", 0.6f);
             if (_sniffer == null) return;
             Helpers.Add(_sniffer);
             _sniffer.transform.position = player.Value + new Vector3(1.5f, 0f, 0f);
-            _label = WorldLabel.Create("TaskmasterSnifferLabel", TaskFx.Gold);
             ModLog.Info("Taskmaster: the treasure sniffer is out.");
         }
 
@@ -435,7 +435,6 @@ internal static class TaskUpgrades
         next.y = goal.y + hop;
         _sniffer.transform.position = next;
         if (dx != 0f || dz != 0f) _sniffer.transform.rotation = Quaternion.LookRotation(waiting ? new Vector3(goal.x - next.x, 0f, goal.z - next.z) + new Vector3(dx, 0f, dz) * 0.01f : new Vector3(dx, 0f, dz));
-        _label?.Show(next + Vector3.up * 2f, target != null && waiting ? "!" : "");
         if (waiting && target != null && Cool.TryUse(7, now, 1.2f)) TaskFx.Ring(goal, 0.3f, 1.6f, 0.7f, TaskFx.Gold, 0.15f);
     }
 
@@ -448,6 +447,36 @@ internal static class TaskUpgrades
     // Hunt: everyone's enemy (+ levels: your hits on the target count for more)
     // ================================================================================================================
 
+    private static LineRenderer? _markRing;
+    private static LineRenderer? _markBeam;
+
+    /// <summary>Marks the hunt target as everyone's enemy: a red ring floating around it and a red beacon above it.</summary>
+    private static void TraitorMarker(Vector3 center, float now)
+    {
+        if (_markRing == null)
+        {
+            _markRing = TaskFx.Persistent("TaskmasterTraitorRing", 48, 0.25f, TaskFx.Blood, true);
+            _markBeam = TaskFx.Persistent("TaskmasterTraitorBeacon", 2, 0.35f, TaskFx.Blood, false);
+            if (_markRing != null) Helpers.Add(_markRing.gameObject);
+            if (_markBeam != null)
+            {
+                Helpers.Add(_markBeam.gameObject);
+                _markBeam.endColor = new Color(1f, 0.25f, 0.2f, 0f);
+            }
+
+            ModLog.Info("Taskmaster: the hunt target is marked as everyone's enemy.");
+        }
+
+        if (_markRing != null) TaskFx.Circle(_markRing, center + Vector3.up * 0.4f, 2.2f + 0.25f * MathF.Sin(now * 6f));
+        if (_markBeam != null)
+        {
+            _markBeam.SetPosition(0, center + Vector3.up * 2.5f);
+            _markBeam.SetPosition(1, center + Vector3.up * 9f);
+        }
+    }
+
+    public static bool TraitorMarked => _markRing != null;
+
     /// <summary>The hunt target's health during a Hunt objective (TaskmasterHook scales the owner's hits on it).</summary>
     public static EnemyHealthContainer? HuntHealth { get; private set; }
 
@@ -459,8 +488,7 @@ internal static class TaskUpgrades
         if (target == null || !Taskmaster.On(TaskUpgrade.Hunt)) return;
         if (target == null || health == null || health.CurrentHealth <= 0f) return;
         var center = target.transform.position;
-        _label ??= WorldLabel.Create("TaskmasterTraitor", TaskFx.Blood);
-        _label?.Show(center + Vector3.up * 3.2f, "TRAITOR");
+        TraitorMarker(center, now);
         if (!Cool.TryUse(2, now, 0.25f)) return;
 
         var near = EnemiesNear(center, TaskmasterRules.HuntRadius);

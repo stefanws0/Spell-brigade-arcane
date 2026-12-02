@@ -434,6 +434,7 @@ internal static class TaskmasterSelfTest
         yield return 0.3f;
         Capture("hunt-bites");
         Check(TaskUpgrades.Bites > 0 && TaskUpgrades.BiteDamage > 0f, F($"enemies bite the hunt target ({TaskUpgrades.Bites} bites, {TaskUpgrades.BiteDamage:0} damage)"));
+        Check(TaskUpgrades.TraitorMarked, "the hunt target is marked (red ring and beacon)");
         Check(health.CurrentHealth < hp, F($"the target lost health ({hp:0} -> {health.CurrentHealth:0})"));
 
         // levels: one of the owner's hits counts 1.25x
@@ -477,6 +478,7 @@ internal static class TaskmasterSelfTest
         var clean = Manager<CleanObjectiveManager>();
         var zone = clean == null ? null : clean.cleanZone;
         if (!Check(zone != null, "sludge zone found")) yield break;
+        Taskmaster.Switches.Force(TaskUpgrade.Clean, false); // a clean 'before' shot: the wizard's own hits paint too
         Mark(F($"clean threshold {clean!.cleanCompletionTreshold:0.###}"));
         var bounds = zone!.GetBounds();
         var c = bounds.center;
@@ -485,6 +487,8 @@ internal static class TaskmasterSelfTest
         yield return 1f;
         var before = TaskUpgrades.CleaningProgress;
         Capture("clean-before");
+        yield return 0.2f;
+        Taskmaster.Switches.Force(TaskUpgrade.Clean, true);
         for (var i = 0; i < 8; i++)
         {
             var a = i * Mathf.PI * 2f / 8f;
