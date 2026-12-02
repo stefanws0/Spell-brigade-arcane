@@ -53,6 +53,15 @@ public class ArcaneRunner : MonoBehaviour
 
         try
         {
+            CoopSync.Tick(now);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("coop-sync", ex, now);
+        }
+
+        try
+        {
             PotionBeltRunner.Tick(now);
         }
         catch (Exception ex)

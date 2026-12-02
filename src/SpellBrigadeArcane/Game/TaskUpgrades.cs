@@ -358,7 +358,7 @@ internal static class TaskUpgrades
         if (capture == null || capture.isDespawning) return;
         var points = capture.spawnedCapturePoints;
         if (points == null) return;
-        var player = Taskmaster.PlayerPosition();
+        var player = Taskmaster.OwnerPosition();
         for (var i = 0; i < points.Count; i++)
         {
             var point = points[i];
@@ -555,7 +555,7 @@ internal static class TaskUpgrades
         LongerTimer(collect.timeLimitTimer, "Collect");
         if (!Taskmaster.On(TaskUpgrade.Collect)) return;
         if (Done.Add(collect.GetInstanceID() ^ 0x6C6C)) MoreShy(collect);
-        var player = Taskmaster.PlayerPosition();
+        var player = Taskmaster.OwnerPosition();
         var items = collect.currentCollectables;
         for (var i = 0; player != null && items != null && i < items.Count; i++)
         {
