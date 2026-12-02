@@ -28,6 +28,7 @@ internal static class TaskFx
     public static readonly Color Gold = new(1f, 0.78f, 0.25f, 1f);
     public static readonly Color Violet = new(0.72f, 0.35f, 1f, 1f);
     public static readonly Color Blood = new(1f, 0.25f, 0.2f, 1f);
+    public static readonly Color Green = new(0.45f, 1f, 0.4f, 1f);
     public static readonly Color Spark = new(0.55f, 0.9f, 1f, 1f);
 
     private static Material? Material()

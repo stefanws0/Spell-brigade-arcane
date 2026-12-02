@@ -53,7 +53,7 @@ public class TaskmasterTests
     public void BiteDamage_GrowsWithBitersUpToTheCap()
     {
         Assert.Equal(1000f * 0.006f, TaskmasterRules.BiteDamage(1000f, 1, 1f), 3);
-        Assert.Equal(1000f * 0.025f, TaskmasterRules.BiteDamage(1000f, 8, 1f), 3);
+        Assert.Equal(1000f * 0.012f, TaskmasterRules.BiteDamage(1000f, 8, 1f), 3);
         Assert.Equal(0f, TaskmasterRules.BiteDamage(1000f, 0, 1f));
         Assert.Equal(0f, TaskmasterRules.BiteDamage(float.NaN, 3, 1f));
     }

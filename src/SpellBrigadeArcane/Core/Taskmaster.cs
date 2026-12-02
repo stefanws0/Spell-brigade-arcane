@@ -44,7 +44,7 @@ public static class TaskmasterRules
         TaskUpgrade.Push => "Crab goalkeepers",
         TaskUpgrade.Capture => "Circle pulse",
         TaskUpgrade.Sacrifice => "Altar lure",
-        TaskUpgrade.Collect => "Treasure sniffer",
+        TaskUpgrade.Collect => "Friendly mushrooms",
         TaskUpgrade.Nest => "Traitor nest",
         TaskUpgrade.Hunt => "Everyone's enemy",
         TaskUpgrade.Petrified => "Medusa touch",
@@ -132,6 +132,9 @@ public static class TaskmasterRules
 
     // --- Collect: treasure sniffer ----------------------------------------------------------------------------------
 
+    /// <summary>Shy (running-away) collectables spawn this many times as often.</summary>
+    public const float ShyChanceMultiplier = 3f;
+
     public const float SnifferSpeed = 9f;
 
     /// <summary>The sniffer stops this far from the item (so the item stays visible) and waits.</summary>
@@ -148,7 +151,10 @@ public static class TaskmasterRules
     public const float BiteSharePerSecond = 0.006f;
 
     /// <summary>... and all biters together at most this share per second.</summary>
-    public const float BiteCapPerSecond = 0.025f;
+    public const float BiteCapPerSecond = 0.012f;
+
+    /// <summary>Bites never take the target below this share of its max Health: the kill is always the players'.</summary>
+    public const float BiteFloor = 0.35f;
 
     /// <summary>The target's Health lost to biting this tick.</summary>
     public static float BiteDamage(float targetMaxHealth, int biters, float seconds)

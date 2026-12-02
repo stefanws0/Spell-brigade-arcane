@@ -32,7 +32,7 @@ internal static class TaskUpgrades
     private static float _lastTick;
 
     // counters for the log and the self-test (reset per objective)
-    public static int Pulses, PulseHits, Lures, Lured, Kicks, Decharmed, Bites, Statues, Paints, Zaps, ScaledHits;
+    public static int Charmed, Pulses, PulseHits, Lures, Lured, Kicks, Decharmed, Bites, Statues, Paints, Zaps, ScaledHits;
     public static float BonusProgress, BiteDamage;
     public static int SplashLayer = -2;
 
@@ -49,7 +49,7 @@ internal static class TaskUpgrades
     }
 
     public static string Summary() => FormattableString.Invariant(
-        $"Pulses {Pulses} ({PulseHits} hits), lures {Lures} ({Lured} pulled), kicks {Kicks}, decharmed {Decharmed}, bites {Bites} ({BiteDamage:0} dmg), statues {Statues}, paints {Paints}, zaps {Zaps}, owner hits scaled {ScaledHits}, bonus progress {BonusProgress:0.##}.");
+        $"Charmed {Charmed}, pulses {Pulses} ({PulseHits} hits), lures {Lures} ({Lured} pulled), kicks {Kicks}, decharmed {Decharmed}, bites {Bites} ({BiteDamage:0} dmg), statues {Statues}, paints {Paints}, zaps {Zaps}, owner hits scaled {ScaledHits}, bonus progress {BonusProgress:0.##}.");
 
     public static void End()
     {
@@ -68,6 +68,7 @@ internal static class TaskUpgrades
         foreach (var splash in Splashes) if (splash != null) Object.Destroy(splash);
         Splashes.Clear();
         _sniffer = null;
+        Tamed.Clear();
         _altarColour = null;
         HuntHealth = null;
         _petrified = null;
@@ -78,7 +79,7 @@ internal static class TaskUpgrades
         _markBeam = null;
         _lastProgress = -1f;
         _lastStatue = -100f;
-        Pulses = PulseHits = Lures = Lured = Kicks = Decharmed = Bites = Statues = Paints = Zaps = ScaledHits = 0;
+        Charmed = Pulses = PulseHits = Lures = Lured = Kicks = Decharmed = Bites = Statues = Paints = Zaps = ScaledHits = 0;
         BonusProgress = BiteDamage = 0f;
         LastTimer2 = (0f, 0f);
     }
@@ -476,49 +477,62 @@ internal static class TaskUpgrades
     // Collect: treasure sniffer (+ levels: more time)
     // ================================================================================================================
 
+    private static readonly HashSet<int> Tamed = new();
+
     private static void Collect(CollectObjectiveManager? collect, float now, float dt)
     {
         if (collect == null || collect.isDespawning) return;
-        if (Taskmaster.IsHost) LongerTimer(collect.timeLimitTimer, "Collect");
+        if (!Taskmaster.IsHost) return;
+        LongerTimer(collect.timeLimitTimer, "Collect");
         if (!Taskmaster.On(TaskUpgrade.Collect)) return;
+        if (Done.Add(collect.GetInstanceID() ^ 0x6C6C)) MoreShy(collect);
         var player = Taskmaster.PlayerPosition();
-        if (player == null) return;
         var items = collect.currentCollectables;
-        Vector3? target = null;
-        var best = float.MaxValue;
-        for (var i = 0; items != null && i < items.Count; i++)
+        for (var i = 0; player != null && items != null && i < items.Count; i++)
         {
             var item = items[i];
             if (item == null || item.hasBeenPickedUp || !item.isActiveAndEnabled) continue;
-            var p = item.transform.position;
-            var d = TaskmasterRules.Distance(player.Value.x, player.Value.z, p.x, p.z);
-            if (d >= best) continue;
-            best = d;
-            target = p;
-        }
+            var shy = item.GetComponentInChildren<CollectableScaredNavigator>();
+            if (shy == null) continue;
+            var agent = shy.agent;
+            if (Tamed.Add(item.GetInstanceID()))
+            {
+                shy.enabled = false; // stops running away; we steer its own NavMeshAgent instead
+                TaskFx.Ring(item.transform.position, 0.3f, 1.8f, 0.6f, TaskFx.Green, 0.2f);
+                Charmed++;
+                if (Charmed <= 3) ModLog.Info("Taskmaster: a shy mushroom stops fleeing and comes to you.");
+            }
 
-        if (_sniffer == null)
+            if (agent == null || !agent.isActiveAndEnabled || !agent.isOnNavMesh) continue;
+            if (!Cool.TryUse(item.GetInstanceID() ^ 0x5151, now, 0.3f)) continue;
+            agent.isStopped = false;
+            agent.SetDestination(player.Value);
+            if (Cool.TryUse(item.GetInstanceID() ^ 0x5252, now, 1.5f)) TaskFx.Ring(item.transform.position, 0.2f, 1.2f, 0.5f, TaskFx.Green, 0.12f);
+        }
+    }
+
+    /// <summary>Shy (running-away) collectables get picked more often by the spawner.</summary>
+    private static void MoreShy(CollectObjectiveManager collect)
+    {
+        var list = collect.collectables;
+        if (list == null) return;
+        var parts = new List<string>();
+        for (var i = 0; i < list.Count; i++)
         {
-            _sniffer = TaskFx.Creature(EnemyType.Crabling, "TaskmasterSniffer", 0.8f);
-            if (_sniffer == null) return;
-            Helpers.Add(_sniffer);
-            _sniffer.transform.position = player.Value + new Vector3(1.5f, 0f, 0f);
-            ModLog.Info("Taskmaster: the treasure sniffer is out.");
+            var entry = list[i];
+            var prefab = entry.Prefab;
+            var shy = prefab != null && prefab.GetComponentInChildren<CollectableScaredNavigator>(true) != null;
+            var before = entry.Chance;
+            if (shy)
+            {
+                entry.Chance = before * TaskmasterRules.ShyChanceMultiplier;
+                list[i] = entry;
+            }
+
+            parts.Add(FormattableString.Invariant($"{(prefab == null ? "?" : prefab.name)} {before:0.##}{(shy ? $" -> {entry.Chance:0.##} (shy)" : "")}"));
         }
 
-        var from = _sniffer.transform.position;
-        var goal = target ?? player.Value + new Vector3(1.5f, 0f, -1f);
-        var stopAt = target != null ? TaskmasterRules.SnifferWaitDistance : 2f;
-        var distance = TaskmasterRules.Distance(from.x, from.z, goal.x, goal.z);
-        var (dx, dz) = TaskmasterRules.Direction(from.x, from.z, goal.x, goal.z);
-        var waiting = distance <= stopAt;
-        var step = waiting ? 0f : Math.Min(distance - stopAt, TaskmasterRules.SnifferSpeed * dt);
-        var next = from + new Vector3(dx, 0f, dz) * step;
-        var hop = waiting ? 0.12f * Math.Abs(MathF.Sin(now * 5f)) : 0.15f * Math.Abs(MathF.Sin(now * 14f));
-        next.y = player.Value.y + hop; // on the ground: items float above it
-        _sniffer.transform.position = next;
-        if (dx != 0f || dz != 0f) _sniffer.transform.rotation = Quaternion.LookRotation(waiting ? new Vector3(goal.x - next.x, 0f, goal.z - next.z) + new Vector3(dx, 0f, dz) * 0.01f : new Vector3(dx, 0f, dz));
-        if (waiting && target != null && Cool.TryUse(7, now, 1.2f)) TaskFx.Ring(new Vector3(next.x, player.Value.y, next.z), 0.3f, 1.4f, 0.7f, TaskFx.Gold, 0.15f);
+        ModLog.Info("Taskmaster: collectable chances: " + string.Join(", ", parts) + ".");
     }
 
     /// <summary>Sniffer position (self-test).</summary>
@@ -607,6 +621,7 @@ internal static class TaskUpgrades
 
         if (biting == 0) return;
         var damage = TaskmasterRules.BiteDamage(health.MaxHealth, biting, 0.25f);
+        damage = Math.Min(damage, health.CurrentHealth - health.MaxHealth * TaskmasterRules.BiteFloor); // the kill stays the players'
         if (!(damage > 0f)) return;
         Hurt(health, damage);
         Bites += biting;

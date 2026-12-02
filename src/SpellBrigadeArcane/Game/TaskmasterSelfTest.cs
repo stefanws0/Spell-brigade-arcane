@@ -437,30 +437,36 @@ internal static class TaskmasterSelfTest
     {
         var collect = Manager<CollectObjectiveManager>();
         if (!Check(collect != null, "collect objective found")) yield break;
-        yield return WaitFor(() => TaskUpgrades.Sniffer != null, 3f);
-        var sniffer = TaskUpgrades.Sniffer;
-        if (!Check(sniffer != null, "the treasure sniffer is out")) yield break;
-        var shown = 0;
-        foreach (var r in sniffer!.GetComponentsInChildren<Renderer>()) if (r.enabled && r.isVisible) shown++;
-        Mark($"sniffer renderers on screen: {shown}");
-        CloseUpFollow(sniffer!, 7f);
-        var start = sniffer!.position;
-        yield return 3f;
-        Capture("collect-sniffer");
-        var moved = Vector3.Distance(start, sniffer.position);
-        var nearest = float.MaxValue;
+        yield return 4f; // let a few spawn
+        var shy = 0;
+        Collectable? first = null;
         var items = collect!.currentCollectables;
         for (var i = 0; items != null && i < items.Count; i++)
         {
             var item = items[i];
-            if (item == null || item.hasBeenPickedUp) continue;
-            var p = item.transform.position;
-            nearest = Math.Min(nearest, TaskmasterRules.Distance(p.x, p.z, sniffer.position.x, sniffer.position.z));
+            if (item == null || item.GetComponentInChildren<CollectableScaredNavigator>(true) == null) continue;
+            shy++;
+            first ??= item;
         }
 
-        Check(nearest <= TaskmasterRules.SnifferWaitDistance + 1f, F($"the sniffer waits beside an item ({nearest:0.#} units from it, ran {moved:0.#})"));
+        Mark($"variant {collect.GetVariantName()}: {items?.Count ?? 0} collectable(s), {shy} shy");
         var (before, after) = TaskUpgrades.LastTimer2;
         Check(after > before * 1.2f, F($"+25% gives more time ({before:0} -> {after:0} s)"));
+        if (first == null)
+        {
+            Mark("no shy (running-away) collectables in this variant; friendly mushrooms not exercised");
+            yield break;
+        }
+
+        var player = Taskmaster.PlayerPosition() ?? Vector3.zero;
+        var d0 = Vector3.Distance(first.transform.position, player);
+        CloseUpFollow(first.transform, 9f);
+        yield return 3f;
+        Capture("collect-mushroom");
+        player = Taskmaster.PlayerPosition() ?? player;
+        var d1 = first == null ? 0f : Vector3.Distance(first.transform.position, player);
+        Check(TaskUpgrades.Charmed > 0, $"shy collectables stop fleeing ({TaskUpgrades.Charmed})");
+        Check(d1 < d0 - 1f, F($"a shy collectable walked toward you ({d0:0.#} -> {d1:0.#})"));
     }
 
     private static IEnumerator HuntBody()
