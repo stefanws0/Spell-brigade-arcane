@@ -50,7 +50,10 @@ internal static class Taskmaster
     public static bool Mastery => MissionBonuses.TaskmasterMasteryActive;
 
     /// <summary>This upgrade runs now (Mastery, or its test switch).</summary>
-    public static bool On(TaskUpgrade upgrade) => Switches.IsOn(upgrade, Mastery);
+    public static bool On(TaskUpgrade upgrade) => !AllOff && Switches.IsOn(upgrade, Mastery);
+
+    /// <summary>Self-test: every upgrade off, as if the Mastery weren't owned (vanilla objective).</summary>
+    public static bool AllOff;
 
     /// <summary>The local wizard's position (or null between lives).</summary>
     public static Vector3? PlayerPosition()

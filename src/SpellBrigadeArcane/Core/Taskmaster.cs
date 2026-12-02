@@ -123,8 +123,8 @@ public static class TaskmasterRules
     public const float PulseHealthShare = 0.15f;
 
     /// <summary>Knockback speed (units/s) and time of a pulse.</summary>
-    public const float PulseKnockSpeed = 14f;
-    public const float PulseKnockSeconds = 0.3f;
+    public const float PulseKnockSpeed = 22f;
+    public const float PulseKnockSeconds = 0.45f;
 
     // --- Sacrifice: altar lure --------------------------------------------------------------------------------------
 

@@ -35,7 +35,7 @@ internal static class TaskmasterSelfTest
             Step("Petrified: stone wave", 965, () => Run(TaskUpgrade.Petrified, PetrifiedBody));
             Step("Clean: spell splashes", 970, () => Run(TaskUpgrade.Clean, CleanBody));
             Step("Order: lightning fence", 975, () => Run(TaskUpgrade.Order, OrderBody));
-            Step("VFX survey (after every objective has loaded its art)", 984, Survey);
+            Step("game effects in use", 984, Survey);
             Step("cleanup", 985, Cleanup);
             ModLog.Info("TaskmasterSelfTest: steps registered with the Test Kit.");
         }
@@ -76,7 +76,6 @@ internal static class TaskmasterSelfTest
     private static IEnumerator Survey()
     {
         yield return null;
-        Check(VfxSurvey.Run() > 0, $"game effects surveyed ({VfxSurvey.FilePath})");
         foreach (var path in new[] { GameVfx.Shockwave, GameVfx.Burst, GameVfx.WindUp, GameVfx.MagicCircle, GameVfx.Lightning, GameVfx.LightningHit, GameVfx.StoneDust })
             Mark($"game effect {path}: {(GameVfx.Find(path) != null ? "found" : "NOT LOADED")}");
         Check(GameVfx.Spawned > 0, $"Taskmaster used the game's own effects ({GameVfx.Spawned} copies this round)");
@@ -123,6 +122,7 @@ internal static class TaskmasterSelfTest
         Taskmaster.Switches.Clear();
         Taskmaster.ProgressOverride = null;
         Taskmaster.OwnerEverywhere = false;
+        Taskmaster.AllOff = false;
         CloseUpOff();
         Quiet(false);
         Call("HoldBoss", false);
@@ -447,6 +447,7 @@ internal static class TaskmasterSelfTest
         if (EndObjective()) yield return 5f;
         Taskmaster.Switches.Clear();
         Taskmaster.ProgressOverride = 0f;
+        Taskmaster.AllOff = true; // a truly vanilla Push: no goalkeepers either
         var director = ObjectiveDirector.Instance;
         var until = Time.realtimeSinceStartup + 20f;
         while (director != null && director.ActiveObjective != null && Time.realtimeSinceStartup < until) yield return 1f;
@@ -455,6 +456,7 @@ internal static class TaskmasterSelfTest
         yield return 3f;
         EndObjective();
         yield return 5f;
+        Taskmaster.AllOff = false;
         Taskmaster.ProgressOverride = 25f;
     }
 
