@@ -355,25 +355,38 @@ internal static class TaskmasterSelfTest
         var startH = Screen.height;
         var startMode = Screen.fullScreenMode;
         Mark($"grid fit: start {startW}x{startH} {startMode}, Enchantments active in hierarchy: {buyer.gameObject.activeInHierarchy}");
-        buyer.Open();
-        yield return 1.5f;
+        // r24: Open() alone left the Missions tab showing (the grid parked off to the side); switch tabs like a player
+        var switcher = PanelSwitcher.Instance;
+        PanelSwitcher.ButtonPanelPair? before = null, enchantments = null;
+        if (switcher != null && switcher.pairs != null)
+        {
+            before = switcher.currentPair;
+            foreach (var pair in switcher.pairs)
+                if (pair != null && pair.Panel != null && pair.Panel.Pointer == buyer.Pointer) enchantments = pair;
+        }
+
+        if (enchantments != null) switcher!.ShowPanel(enchantments);
+        else buyer.Open();
+        Mark($"grid fit: Enchantments tab {(enchantments != null ? "selected through the tab bar" : "not in the tab bar; opened directly")}");
+        yield return 2f;
         foreach (var (w, h) in FitSizes)
         {
             Screen.SetResolution(w, h, FullScreenMode.Windowed);
             yield return 1.5f; // the fitter refits 0.4 s after the size changes, on its 0.25 s tick
             var probe = ShopFitter.Probe(buyer);
             Capture($"grid-fit-{w}x{h}");
-            Check(probe != null && probe.Value.Right > 1f && probe.Value.Limit > 1f && probe.Value.Right <= probe.Value.Limit + 1f, // r23: 0 vs 0 passed
+            Check(probe != null && probe.Value.Right > 1f && probe.Value.Limit > 1f && probe.Value.Right <= probe.Value.Limit + 1f && probe.Value.Left >= -1f, // r23: 0 vs 0 passed; r24: left edge too
                 probe == null
                     ? $"grid fit at {w}x{h}: could not measure"
-                    : F($"grid fit at {w}x{h} (screen {Screen.width}x{Screen.height}): grid ends at {probe.Value.Right:0}, details text starts at {probe.Value.Limit:0}, scale {ShopFitter.LastScale:0.###}"));
+                    : F($"grid fit at {w}x{h} (screen {Screen.width}x{Screen.height}): grid {probe.Value.Left:0}..{probe.Value.Right:0}, details text starts at {probe.Value.Limit:0}, scale {ShopFitter.LastScale:0.###}"));
         }
 
         Screen.SetResolution(startW, startH, startMode);
         yield return 1f;
         try
         {
-            buyer.Close();
+            if (enchantments != null && before != null) switcher!.ShowPanel(before);
+            else buyer.Close();
         }
         catch (Exception ex)
         {

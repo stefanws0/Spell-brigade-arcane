@@ -61,7 +61,7 @@ internal static class TierSevenHook
         _bloodthirst = MissionBonuses.BloodthirstActive;
         _taskmaster = Taskmaster.WantsHits;
         var wanted = identity != null && _errors < MaxErrors &&
-                     (_minionPercent > 0f || _bloodthirst || _taskmaster || BirdMark.Any || CoopSync.AnyMinion);
+                     (_minionPercent > 0f || _bloodthirst || _taskmaster || BirdMark.Any || CoopSync.AnyMinion || TaskUpgrades.StoneNow > 0);
         if (!wanted)
         {
             if (_active) EndMission();
@@ -206,6 +206,18 @@ internal static class TierSevenHook
     /// <summary>After every enemy TakeDamage on this PC: on a kill, Bloodthirst's stack. Never throws.</summary>
     private static void Postfix(EnemyHealthContainer __instance)
     {
+        // r24: a stoned enemy killed by this hit drops its stone skin now, not on the next frame after its death effect
+        if (TaskUpgrades.StoneNow > 0)
+        {
+            try
+            {
+                if (__instance != null && __instance.IsHealthZero()) TaskUpgrades.ReleaseDeadStone();
+            }
+            catch
+            {
+                // never break the game's damage call
+            }
+        }
 
         var target = _pendingTarget;
         _pendingTarget = null;

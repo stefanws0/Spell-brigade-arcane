@@ -108,22 +108,24 @@ internal static class ShopFitter
     }
 
     /// <summary>Self-test: the grid's right edge and the details text's left edge as they are on screen now (pixels).</summary>
-    public static (float Right, float Limit)? Probe(UpgradeBuyerUI buyer)
+    public static (float Left, float Right, float Limit)? Probe(UpgradeBuyerUI buyer)
     {
         var tiers = buyer.tiers;
         if (tiers == null || tiers.Count == 0) return null;
         var container = tiers[0].transform.parent;
+        var left = float.MaxValue;
         var right = float.MinValue;
         for (var i = 0; i < container.childCount; i++)
         {
             var child = container.GetChild(i).TryCast<RectTransform>();
             if (child == null || !child.gameObject.activeSelf) continue;
             child.GetWorldCorners(Corners);
+            left = Math.Min(left, Corners[0].x);
             right = Math.Max(right, Corners[2].x);
         }
 
         var limit = Limit(buyer);
-        return right == float.MinValue || limit == null ? null : (right, limit.Value);
+        return right == float.MinValue || limit == null ? null : (left, right, limit.Value);
     }
 
     /// <summary>The left edge of the details text (name, description, Refund All), in world space.</summary>

@@ -1059,7 +1059,10 @@ internal static class TaskUpgrades
     }
 
     /// <summary>Every frame: keep the stone rings on the frozen enemies, and let them go when their time is up.</summary>
-    private static void UpdateStone(float now, bool releaseAll = false)
+    /// <summary>Right after a hit kills a stoned enemy (from the damage hook): its skin comes off before its death effect plays.</summary>
+    public static void ReleaseDeadStone() => UpdateStone(0f, deadOnly: true);
+
+    private static void UpdateStone(float now, bool releaseAll = false, bool deadOnly = false)
     {
         if (Stone.Count == 0) return;
         List<IntPtr>? done = null;
@@ -1068,13 +1071,13 @@ internal static class TaskUpgrades
             // Stefan 12-02: a stoned exploding enemy blew up in stone; the skin comes off the moment it dies, before its death effect
             var alive = held.Body != null && !held.Body.WasCollected && held.Body.gameObject.activeInHierarchy &&
                         (held.Health == null || held.Health.WasCollected || held.Health.CurrentHealth > 0f);
-            if (releaseAll || !alive || now >= held.Until)
+            if (releaseAll || !alive || (!deadOnly && now >= held.Until))
             {
                 (done ??= new List<IntPtr>()).Add(key);
                 continue;
             }
 
-            if (held.Ring != null) TaskFx.Circle(held.Ring, held.Body!.position + Vector3.up * 0.15f, 1.1f);
+            if (!deadOnly && held.Ring != null) TaskFx.Circle(held.Ring, held.Body!.position + Vector3.up * 0.15f, 1.1f);
         }
 
         if (done == null) return;
