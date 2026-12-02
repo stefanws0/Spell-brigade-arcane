@@ -270,7 +270,7 @@ internal static class TaskUpgrades
                 ModLog.WarnOnce("tm-kick-feedback", $"Taskmaster: the kick's feedback failed ({ex.GetType().Name}: {ex.Message}).");
             }
 
-            if (GameVfx.Play(GameVfx.Burst, c, 2f, 1.5f, TaskFx.Gold) == null) TaskFx.Ring(c, 0.4f, 2f, 0.4f, TaskFx.Gold, 0.15f);
+            if (GameVfx.Play(GameVfx.Burst, c, 3f, 1.5f, TaskFx.Gold) == null) TaskFx.Ring(c, 0.4f, 2f, 0.4f, TaskFx.Gold, 0.15f);
             Kicks++;
             if (Kicks <= 3) ModLog.Info(FormattableString.Invariant($"Taskmaster: a crab goalkeeper kicked core {id} into the zone ({fromCenter:0.#} from its centre)."));
         }
@@ -389,6 +389,7 @@ internal static class TaskUpgrades
     private static void Pulse(Vector3 center, float reach)
     {
         Pulses++;
+        GameVfx.Play(GameVfx.MagicCircle, center + Vector3.up * 0.05f, reach, 1.2f, TaskFx.Gold); // a painted flash of the whole circle
         if (GameVfx.Play(GameVfx.Shockwave, center, reach, 2.5f, TaskFx.Gold, GameVfx.ShockwaveDrops) == null)
         {
             TaskFx.Ring(center, reach * 0.3f, reach, 0.6f, TaskFx.Gold, 0.45f);
@@ -899,7 +900,7 @@ internal static class TaskUpgrades
             if (freeze == null) continue;
             freeze.AddFreezeStack(StoneSource);
             // the statue skin shows it; a puff of the statues' own stone dust marks the moment
-            var dust = GameVfx.Play(GameVfx.StoneDust, enemy.transform.position, 1.2f, 2.5f);
+            var dust = GameVfx.Play(GameVfx.StoneDust, enemy.transform.position + Vector3.up * 0.8f, 1f, 2.5f);
             var ring = dust == null ? TaskFx.Persistent("TaskmasterStone", 25, 0.18f, StoneGrey, true) : null;
             var hold = new StoneHold { Freeze = freeze, Body = enemy.transform, Until = now + TaskmasterRules.StoneSeconds, Ring = ring };
             try

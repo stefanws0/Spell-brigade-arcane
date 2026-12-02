@@ -506,12 +506,15 @@ internal static class TaskmasterSelfTest
         Spawn(EnemyType.FleshCrab, center, 8f, 6);
         CloseUpFollow(target.transform, 12f);
         var hp = health!.CurrentHealth;
+        yield return 0.3f;
+        Capture("hunt-start"); // before any bite: is the target's pale look its own?
         yield return WaitFor(() => TaskUpgrades.Bites > 0, 6f);
         yield return 0.3f;
         Capture("hunt-bites");
         Check(TaskUpgrades.Bites > 0 && TaskUpgrades.BiteDamage > 0f, F($"enemies bite the hunt target ({TaskUpgrades.Bites} bites, {TaskUpgrades.BiteDamage:0} damage)"));
         Check(TaskUpgrades.TraitorMarked, "the hunt target is marked (red ring)");
-        Check(health.CurrentHealth < hp, F($"the target lost health ({hp:0} -> {health.CurrentHealth:0})"));
+        yield return WaitFor(() => health.CurrentHealth < hp - 1f, 3f);
+        Check(health.CurrentHealth < hp, F($"the target lost health ({hp:0} -> {health.CurrentHealth:0}, bite damage {TaskUpgrades.BiteDamage:0})"));
 
         // levels: one of the owner's hits counts 1.25x
         hp = health.CurrentHealth;

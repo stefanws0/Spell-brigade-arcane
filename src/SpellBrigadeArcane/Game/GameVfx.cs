@@ -304,8 +304,9 @@ internal static class GameVfx
         line.useWorldSpace = true;
         line.positionCount = 2;
         line.widthMultiplier = 1f;
-        line.startWidth = width; // r15: the prefab's own width curve drew a hairline
+        line.startWidth = width;
         line.endWidth = width;
+        line.alignment = LineAlignment.View; // r16: the prefab faces its own Z axis, edge-on (a hairline) from the top-down camera
         copy.SetActive(true);
         return line;
     }
