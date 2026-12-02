@@ -73,6 +73,11 @@
     <RemoveDir Directories="$(StageDir)" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(StageDir)" />
     <Copy SourceFiles="$(RepoRoot)thunderstore\manifest.json;$(RepoRoot)thunderstore\icon.png;$(RepoRoot)thunderstore\README.md;$(RepoRoot)CHANGELOG.md" DestinationFolder="$(StageDir)" />
+    <ItemGroup>
+      <_BirdFiles Include="$(RepoRoot)assets\birds\bird-*.obj;$(RepoRoot)assets\birds\bird-*.png" />
+    </ItemGroup>
+    <!-- the Collector's bird models: BirdModels loads them from a birds folder next to the DLL -->
+    <Copy SourceFiles="@(_BirdFiles)" DestinationFolder="$(StageDir)birds\" />
     <MakeDir Directories="$(DistDir)" />
     <ZipDirectory SourceDirectory="$(StageDir)" DestinationFile="$(DistDir)SpellBrigadeArcane-$(Version).zip" Overwrite="true" />
     <Message Importance="high" Text="Package: $(DistDir)SpellBrigadeArcane-$(Version).zip" />
