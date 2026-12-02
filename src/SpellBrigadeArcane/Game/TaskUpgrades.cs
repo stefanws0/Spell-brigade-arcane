@@ -1,0 +1,769 @@
+namespace SpellBrigadeArcane.Game;
+
+using System;
+using System.Collections.Generic;
+using SpellBrigadeArcane.Core;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+/// <summary>
+/// The objective upgrades themselves (and the level bonus per objective). <see cref="Taskmaster"/> calls
+/// <see cref="Tick"/> every frame with the running objective. Patch-free except for the owner's hits (TaskmasterHook).
+/// </summary>
+internal static class TaskUpgrades
+{
+    private static readonly System.Random Rng = new();
+    private static readonly Cooldowns Cool = new();
+    private static readonly HashSet<int> Done = new();
+    private static readonly Dictionary<int, float> LastTimer = new();
+    private static readonly Dictionary<int, float> BaseFollow = new();
+    private static readonly Dictionary<int, float> PenWalks = new();
+    private static readonly List<GameObject> Helpers = new();
+    private static readonly Dictionary<int, GameObject[]> Crabs = new();
+    private static readonly Dictionary<int, float> CrabHop = new();
+    private static readonly HashSet<int> Biters = new();
+    private static readonly Dictionary<int, int> OrderStates = new();
+    private static readonly FenceChain Fence = new();
+    private static readonly List<GameObject> Splashes = new();
+
+    private static float _lastProgress = -1f;
+    private static GameObject? _sniffer;
+    private static WorldLabel? _label;
+    private static float _lastStatue = -100f;
+    private static float _lastSplash = -100f;
+    private static float _lastTick;
+
+    // counters for the log and the self-test (reset per objective)
+    public static int Pulses, PulseHits, Lures, Lured, Kicks, Decharmed, Bites, Statues, Paints, Zaps, ScaledHits;
+    public static float BonusProgress, BiteDamage;
+    public static int SplashLayer = -2;
+
+    /// <summary>Self-test: every owner kill during Petrified Enemies makes a statue.</summary>
+    public static bool ForcePetrify;
+
+    /// <summary>The last time limit the levels lengthened (seconds before, after), for the self-test.</summary>
+    public static (float Before, float After) LastTimer2;
+
+    public static void Begin(float now)
+    {
+        End();
+        _lastTick = now;
+    }
+
+    public static string Summary() => FormattableString.Invariant(
+        $"Pulses {Pulses} ({PulseHits} hits), lures {Lures} ({Lured} pulled), kicks {Kicks}, decharmed {Decharmed}, bites {Bites} ({BiteDamage:0} dmg), statues {Statues}, paints {Paints}, zaps {Zaps}, owner hits scaled {ScaledHits}, bonus progress {BonusProgress:0.##}.");
+
+    public static void End()
+    {
+        Cool.Clear();
+        Done.Clear();
+        LastTimer.Clear();
+        BaseFollow.Clear();
+        PenWalks.Clear();
+        foreach (var helper in Helpers) if (helper != null) Object.Destroy(helper);
+        Helpers.Clear();
+        Crabs.Clear();
+        CrabHop.Clear();
+        Biters.Clear();
+        OrderStates.Clear();
+        Fence.Clear();
+        TaskFx.ClearBeams();
+        foreach (var splash in Splashes) if (splash != null) Object.Destroy(splash);
+        Splashes.Clear();
+        _sniffer = null;
+        HuntHealth = null;
+        _petrified = null;
+        _clean = null;
+        _label?.Destroy();
+        _label = null;
+        _lastProgress = -1f;
+        _lastStatue = -100f;
+        Pulses = PulseHits = Lures = Lured = Kicks = Decharmed = Bites = Statues = Paints = Zaps = ScaledHits = 0;
+        BonusProgress = BiteDamage = 0f;
+        LastTimer2 = (0f, 0f);
+    }
+
+    /// <summary>Between objectives: nothing lingers yet (kept as the hook for later effects).</summary>
+    public static void Linger(float now)
+    {
+    }
+
+    public static void Tick(TaskUpgrade kind, IAmObjective objective, float now)
+    {
+        var dt = Math.Clamp(now - _lastTick, 0f, 0.25f);
+        _lastTick = now;
+        var host = Taskmaster.IsHost;
+        switch (kind)
+        {
+            case TaskUpgrade.Herding when host:
+                Herding(objective.TryCast<HerdingObjectiveManager>(), now);
+                break;
+            case TaskUpgrade.Push when host:
+                Push(objective.TryCast<PushObjectiveManager>(), now);
+                break;
+            case TaskUpgrade.Capture when host:
+                Capture(objective.TryCast<CaptureObjectiveManager>(), now);
+                break;
+            case TaskUpgrade.Sacrifice when host:
+                Sacrifice(objective.TryCast<SacrificeObjectiveManager>(), now);
+                break;
+            case TaskUpgrade.Collect:
+                Collect(objective.TryCast<CollectObjectiveManager>(), now, dt);
+                break;
+            case TaskUpgrade.Hunt when host:
+                Hunt(objective.TryCast<HuntTargetObjective>(), now, dt);
+                break;
+            case TaskUpgrade.Petrified when host:
+                Petrified(objective.TryCast<PetrifiedEnemiesObjectiveManager>());
+                break;
+            case TaskUpgrade.Clean when host:
+                Clean(objective.TryCast<CleanObjectiveManager>());
+                break;
+            case TaskUpgrade.Order when host:
+                Order(objective.TryCast<OrderObjective>(), now);
+                break;
+        }
+    }
+
+    // ================================================================================================================
+    // Herding: pen (the Llama Pen mod's behaviour, unless that mod is installed) + faster following
+    // ================================================================================================================
+
+    private static void Herding(HerdingObjectiveManager? herd, float now)
+    {
+        if (herd == null || herd.isDespawning) return;
+        var list = herd.currentHerdingTargets;
+        if (list == null) return;
+        var upgrade = Taskmaster.On(TaskUpgrade.Herding);
+        for (var i = 0; i < list.Count; i++)
+        {
+            var lama = list[i];
+            if (lama == null || !lama.IsOwner || lama.isDespawning) continue;
+            var id = lama.GetInstanceID();
+            if (!BaseFollow.TryGetValue(id, out var baseSpeed))
+            {
+                baseSpeed = lama.followSpeed;
+                BaseFollow[id] = baseSpeed;
+            }
+
+            var speed = TaskmasterRules.FollowSpeed(baseSpeed, Taskmaster.ProgressPercent, upgrade);
+            if (Math.Abs(lama.followSpeed - speed) > 0.001f)
+            {
+                lama.followSpeed = speed;
+                ModLog.InfoOnce("tm-follow", FormattableString.Invariant($"Taskmaster: charmed llamas follow at {speed:0.##} (game {baseSpeed:0.##})."));
+            }
+
+            if (!upgrade || Taskmaster.LlamaPenInstalled) continue;
+            WatchPenWalk(lama, id, now);
+            if (!lama.IsInZone || !lama.WillFollowHerders || !Done.Add(id)) continue;
+            Decharm(lama, id, now);
+        }
+    }
+
+    private static void Decharm(HerdingTarget lama, int id, float now)
+    {
+        lama.SetWillFollowHerders(false);
+        try
+        {
+            var center = lama.GetZonePosition();
+            var p = lama.transform.position;
+            var (x, z) = TaskmasterRules.PenSpot(p.x, p.z, center.x, center.z, HerdingObjectiveManager.ZoneRadius, (float)Rng.NextDouble(), (float)Rng.NextDouble());
+            var spot = new Vector3(x, p.y, z);
+            lama.TransitionToWalkingState();
+            var walking = lama.currentState == null ? null : lama.currentState.TryCast<HerdingTargetWalkingState>();
+            if (walking != null) walking.targetPosition = spot;
+            lama.WalkTowards(spot);
+            PenWalks[id] = now;
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("tm-pen-walk", $"Taskmaster: walking a llama into the pen failed ({ex.GetType().Name}: {ex.Message}); it just stops following.");
+        }
+
+        var animation = lama.GetAnimationPlayer();
+        if (animation != null) animation.SetIsLoving(false);
+        Decharmed++;
+        ModLog.Info($"Taskmaster: llama {id} reached the pen and stays there (decharmed).");
+    }
+
+    /// <summary>The game's walking state has no timeout: stop a walk that hasn't arrived after 10 s (Llama Pen's watchdog).</summary>
+    private static void WatchPenWalk(HerdingTarget lama, int id, float now)
+    {
+        if (!PenWalks.TryGetValue(id, out var since)) return;
+        var state = lama.currentState == null ? "" : lama.currentState.GetIl2CppType().Name;
+        if (!state.Contains("Walking"))
+        {
+            PenWalks.Remove(id);
+            return;
+        }
+
+        if (now - since < TaskmasterRules.MaxPenWalkSeconds) return;
+        PenWalks.Remove(id);
+        lama.TransitionToIdleState();
+    }
+
+    // ================================================================================================================
+    // Push: crab kickers (+ levels: stronger pushes)
+    // ================================================================================================================
+
+    private static void Push(PushObjectiveManager? push, float now)
+    {
+        if (push == null || push.isDespawning) return;
+        var cores = push.spawnedPushables;
+        if (cores == null) return;
+        var zone = push.transform.position;
+        var upgrade = Taskmaster.On(TaskUpgrade.Push);
+        var player = Taskmaster.PlayerPosition();
+        for (var i = 0; i < cores.Count; i++)
+        {
+            var core = cores[i];
+            if (core == null || core.isDespawning) continue;
+            var id = core.GetInstanceID();
+            if (Done.Add(id) && Taskmaster.Factor > 1f)
+            {
+                core.pushForce *= Taskmaster.Factor;
+                ModLog.InfoOnce("tm-pushforce", FormattableString.Invariant($"Taskmaster: cores push {Taskmaster.Factor:0.##}x as hard."));
+            }
+
+            if (!upgrade) continue;
+            var c = core.transform.position;
+            var crabs = CrabsFor(id, c, zone);
+            if (core.isInZone)
+            {
+                foreach (var crab in crabs) if (crab != null && crab.activeSelf) crab.SetActive(false);
+                continue;
+            }
+
+            PlaceCrabs(crabs, id, c, zone, now);
+            var near = Taskmaster.OwnerEverywhere || (player != null && TaskmasterRules.Distance(player.Value.x, player.Value.z, c.x, c.z) <= TaskmasterRules.KickRange);
+            if (!near || !core.IsOwner || !Cool.TryUse(id, now, TaskmasterRules.KickCooldown)) continue;
+            var (dx, dz) = TaskmasterRules.Direction(c.x, c.z, zone.x, zone.z);
+            if (dx == 0f && dz == 0f) continue;
+            core.AddForce(new Vector3(dx, 0f, dz) * (core.pushForce * TaskmasterRules.KickForceFactor));
+            try
+            {
+                var body = Taskmaster.Identity?.currentGameplayPlayer;
+                var pusher = body == null ? null : body.GetComponent<GameplayPlayer>();
+                if (pusher != null) core.SetLastPusherId(pusher);
+                core.PlayPushFeedbackRpc();
+            }
+            catch (Exception ex)
+            {
+                ModLog.WarnOnce("tm-kick-feedback", $"Taskmaster: the kick's feedback failed ({ex.GetType().Name}: {ex.Message}).");
+            }
+
+            CrabHop[id] = now;
+            Kicks++;
+            if (Kicks <= 3) ModLog.Info($"Taskmaster: crabs kicked core {id} toward the zone.");
+        }
+    }
+
+    private static GameObject[] CrabsFor(int id, Vector3 core, Vector3 zone)
+    {
+        if (Crabs.TryGetValue(id, out var crabs)) return crabs;
+        crabs = new GameObject[TaskmasterRules.CrabsPerCore];
+        for (var i = 0; i < crabs.Length; i++)
+        {
+            var crab = TaskFx.Creature(EnemyType.Crabling, "TaskmasterCrab", 0.8f);
+            if (crab == null) continue;
+            crabs[i] = crab;
+            Helpers.Add(crab);
+        }
+
+        Crabs[id] = crabs;
+        return crabs;
+    }
+
+    /// <summary>Keeps the crabs behind their core, facing the zone; a kick makes them lunge forward for a moment.</summary>
+    private static void PlaceCrabs(GameObject[] crabs, int id, Vector3 core, Vector3 zone, float now)
+    {
+        var hop = CrabHop.TryGetValue(id, out var at) ? Math.Clamp((now - at) / 0.45f, 0f, 1f) : 1f;
+        var lunge = hop < 1f ? MathF.Sin(hop * MathF.PI) : 0f;
+        for (var i = 0; i < crabs.Length; i++)
+        {
+            var crab = crabs[i];
+            if (crab == null) continue;
+            if (!crab.activeSelf) crab.SetActive(true);
+            var gap = 1.9f - 0.9f * lunge;
+            var (x, z) = TaskmasterRules.CrabSpot(core.x, core.z, zone.x, zone.z, i, crabs.Length, gap);
+            var bob = 0.25f * lunge + 0.04f * MathF.Sin(now * 6f + i);
+            crab.transform.position = new Vector3(x, core.y - 0.3f + bob, z);
+            var look = new Vector3(core.x - x, 0f, core.z - z);
+            if (look.sqrMagnitude > 0.001f) crab.transform.rotation = Quaternion.LookRotation(look);
+        }
+    }
+
+    // ================================================================================================================
+    // Capture: circle pulse (+ levels: circles fill faster while you stand in them)
+    // ================================================================================================================
+
+    private static void Capture(CaptureObjectiveManager? capture, float now)
+    {
+        if (capture == null || capture.isDespawning) return;
+        var points = capture.spawnedCapturePoints;
+        if (points == null) return;
+        var player = Taskmaster.PlayerPosition();
+        for (var i = 0; i < points.Count; i++)
+        {
+            var point = points[i];
+            if (point == null || point.isHidden || !point.IsOwner) continue;
+            var id = point.GetInstanceID();
+            var center = point.transform.position;
+            var radius = point.currentRadius;
+            var inside = Taskmaster.OwnerEverywhere || (player != null && TaskmasterRules.Distance(player.Value.x, player.Value.z, center.x, center.z) <= radius);
+
+            // levels: the game raised captureTimer this frame; add the same again x (factor - 1) while the owner is in it
+            var timer = point.captureTimer;
+            if (LastTimer.TryGetValue(id, out var last) && timer > last && inside && Taskmaster.Factor > 1f && point.captureTimeInSeconds > 0f)
+            {
+                var extra = Math.Min((timer - last) * (Taskmaster.Factor - 1f), point.captureTimeInSeconds - timer);
+                if (extra > 0f)
+                {
+                    point.captureTimer = timer + extra;
+                    BonusProgress += extra / point.captureTimeInSeconds;
+                    timer += extra;
+                }
+            }
+
+            LastTimer[id] = timer;
+            if (!Taskmaster.On(TaskUpgrade.Capture)) continue;
+            var fill = point.captureTimeInSeconds > 0f ? timer / point.captureTimeInSeconds : 0f;
+            if (fill < TaskmasterRules.PulseFromFill || !Cool.TryUse(id, now, TaskmasterRules.PulseInterval)) continue;
+            Pulse(center, radius * TaskmasterRules.PulseRadiusFactor);
+        }
+    }
+
+    private static void Pulse(Vector3 center, float reach)
+    {
+        Pulses++;
+        TaskFx.Ring(center, reach * 0.3f, reach, 0.6f, TaskFx.Gold, 0.45f);
+        TaskFx.Ring(center, reach * 0.15f, reach * 0.8f, 0.45f, new Color(1f, 0.95f, 0.7f, 0.8f), 0.2f);
+        foreach (var (enemy, health, distance) in EnemiesNear(center, reach))
+        {
+            var p = enemy.transform.position;
+            var (dx, dz) = TaskmasterRules.Direction(center.x, center.z, p.x, p.z);
+            Hurt(health, TaskmasterRules.ShareDamage(health.MaxHealth, TaskmasterRules.PulseHealthShare, Tough(enemy, health)));
+            Knock(enemy, new Vector3(dx, 0f, dz), TaskmasterRules.PulseKnockSpeed, TaskmasterRules.PulseKnockSeconds);
+            PulseHits++;
+        }
+
+        if (Pulses <= 3) ModLog.Info($"Taskmaster: circle pulse #{Pulses} ({PulseHits} hit(s) so far).");
+    }
+
+    // ================================================================================================================
+    // Sacrifice: altar lure (+ levels: each sacrifice counts for more)
+    // ================================================================================================================
+
+    private static void Sacrifice(SacrificeObjectiveManager? sacrifice, float now)
+    {
+        if (sacrifice == null || sacrifice.hasEnded) return;
+        var altar = sacrifice.activeSacrificePoint;
+        if (altar == null || altar.isDespawning) return;
+
+        var progress = sacrifice.progress == null ? 0f : sacrifice.progress.Value;
+        if (_lastProgress >= 0f && progress > _lastProgress && Taskmaster.Factor > 1f)
+        {
+            var extra = (progress - _lastProgress) * (Taskmaster.Factor - 1f);
+            altar.Progress(extra);
+            BonusProgress += extra;
+            progress = sacrifice.progress == null ? progress : sacrifice.progress.Value;
+        }
+
+        _lastProgress = progress;
+        if (!Taskmaster.On(TaskUpgrade.Sacrifice) || !Cool.TryUse(1, now, TaskmasterRules.LureInterval)) return;
+        var center = altar.transform.position;
+        var inner = Math.Max(1.5f, altar.radius * 0.8f);
+        Lures++;
+        TaskFx.Ring(center, TaskmasterRules.LureRadius, inner, 0.7f, TaskFx.Violet, 0.4f);
+        TaskFx.Ring(center, TaskmasterRules.LureRadius * 0.7f, inner, 0.55f, new Color(0.9f, 0.7f, 1f, 0.7f), 0.2f);
+        foreach (var (enemy, _, distance) in EnemiesNear(center, TaskmasterRules.LureRadius))
+        {
+            if (distance <= inner) continue;
+            var p = enemy.transform.position;
+            var (dx, dz) = TaskmasterRules.Direction(p.x, p.z, center.x, center.z);
+            var seconds = Math.Min(TaskmasterRules.LureSeconds, (distance - inner) / TaskmasterRules.LureSpeed);
+            if (Knock(enemy, new Vector3(dx, 0f, dz), TaskmasterRules.LureSpeed, seconds)) Lured++;
+        }
+
+        if (Lures <= 3) ModLog.Info($"Taskmaster: altar lure #{Lures} ({Lured} enemy pull(s) so far).");
+    }
+
+    // ================================================================================================================
+    // Collect: treasure sniffer (+ levels: more time)
+    // ================================================================================================================
+
+    private static void Collect(CollectObjectiveManager? collect, float now, float dt)
+    {
+        if (collect == null || collect.isDespawning) return;
+        if (Taskmaster.IsHost) LongerTimer(collect.timeLimitTimer, "Collect");
+        if (!Taskmaster.On(TaskUpgrade.Collect)) return;
+        var player = Taskmaster.PlayerPosition();
+        if (player == null) return;
+        var items = collect.currentCollectables;
+        Vector3? target = null;
+        var best = float.MaxValue;
+        for (var i = 0; items != null && i < items.Count; i++)
+        {
+            var item = items[i];
+            if (item == null || item.hasBeenPickedUp || !item.isActiveAndEnabled) continue;
+            var p = item.transform.position;
+            var d = TaskmasterRules.Distance(player.Value.x, player.Value.z, p.x, p.z);
+            if (d >= best) continue;
+            best = d;
+            target = p;
+        }
+
+        if (_sniffer == null)
+        {
+            _sniffer = TaskFx.Creature(EnemyType.Hoarder, "TaskmasterSniffer", 0.55f);
+            if (_sniffer == null) return;
+            Helpers.Add(_sniffer);
+            _sniffer.transform.position = player.Value + new Vector3(1.5f, 0f, 0f);
+            _label = WorldLabel.Create("TaskmasterSnifferLabel", TaskFx.Gold);
+            ModLog.Info("Taskmaster: the treasure sniffer is out.");
+        }
+
+        var from = _sniffer.transform.position;
+        var goal = target ?? player.Value + new Vector3(1.5f, 0f, -1f);
+        var stopAt = target != null ? TaskmasterRules.SnifferWaitDistance : 2f;
+        var distance = TaskmasterRules.Distance(from.x, from.z, goal.x, goal.z);
+        var (dx, dz) = TaskmasterRules.Direction(from.x, from.z, goal.x, goal.z);
+        var waiting = distance <= stopAt;
+        var step = waiting ? 0f : Math.Min(distance - stopAt, TaskmasterRules.SnifferSpeed * dt);
+        var next = from + new Vector3(dx, 0f, dz) * step;
+        var hop = waiting ? 0.12f * Math.Abs(MathF.Sin(now * 5f)) : 0.15f * Math.Abs(MathF.Sin(now * 14f));
+        next.y = goal.y + hop;
+        _sniffer.transform.position = next;
+        if (dx != 0f || dz != 0f) _sniffer.transform.rotation = Quaternion.LookRotation(waiting ? new Vector3(goal.x - next.x, 0f, goal.z - next.z) + new Vector3(dx, 0f, dz) * 0.01f : new Vector3(dx, 0f, dz));
+        _label?.Show(next + Vector3.up * 2f, target != null && waiting ? "!" : "");
+        if (waiting && target != null && Cool.TryUse(7, now, 1.2f)) TaskFx.Ring(goal, 0.3f, 1.6f, 0.7f, TaskFx.Gold, 0.15f);
+    }
+
+    /// <summary>Sniffer position (self-test).</summary>
+    public static Vector3? SnifferAt => _sniffer == null ? null : _sniffer.transform.position;
+
+    public static Transform? Sniffer => _sniffer == null ? null : _sniffer.transform;
+
+    // ================================================================================================================
+    // Hunt: everyone's enemy (+ levels: your hits on the target count for more)
+    // ================================================================================================================
+
+    /// <summary>The hunt target's health during a Hunt objective (TaskmasterHook scales the owner's hits on it).</summary>
+    public static EnemyHealthContainer? HuntHealth { get; private set; }
+
+    private static void Hunt(HuntTargetObjective? hunt, float now, float dt)
+    {
+        var target = hunt == null || hunt.isDespawning ? null : hunt.currentHuntTarget;
+        var health = target == null ? null : target.HealthContainer;
+        HuntHealth = health;
+        if (target == null || !Taskmaster.On(TaskUpgrade.Hunt)) return;
+        if (target == null || health == null || health.CurrentHealth <= 0f) return;
+        var center = target.transform.position;
+        _label ??= WorldLabel.Create("TaskmasterTraitor", TaskFx.Blood);
+        _label?.Show(center + Vector3.up * 3.2f, "TRAITOR");
+        if (!Cool.TryUse(2, now, 0.25f)) return;
+
+        var near = EnemiesNear(center, TaskmasterRules.HuntRadius);
+        near.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+        var biting = 0;
+        var count = 0;
+        foreach (var (enemy, _, distance) in near)
+        {
+            if (count++ >= TaskmasterRules.HuntMaxBiters) break;
+            if (enemy.Pointer == target.Pointer) continue;
+            Biters.Add(enemy.GetInstanceID());
+            if (distance <= TaskmasterRules.BiteRange)
+            {
+                biting++;
+                continue;
+            }
+
+            var p = enemy.transform.position;
+            var (dx, dz) = TaskmasterRules.Direction(p.x, p.z, center.x, center.z);
+            Knock(enemy, new Vector3(dx, 0f, dz), TaskmasterRules.HuntPullSpeed, 0.25f);
+        }
+
+        if (biting == 0) return;
+        var damage = TaskmasterRules.BiteDamage(health.MaxHealth, biting, 0.25f);
+        if (!(damage > 0f)) return;
+        Hurt(health, damage);
+        Bites += biting;
+        BiteDamage += damage;
+        if (Cool.TryUse(3, now, 0.75f)) TaskFx.Ring(center, 0.6f, 2.4f, 0.4f, TaskFx.Blood, 0.2f);
+        if (Bites <= 3) ModLog.Info(FormattableString.Invariant($"Taskmaster: {biting} enemy(ies) biting the traitor ({damage:0.#} this tick)."));
+    }
+
+    // ================================================================================================================
+    // Petrified: medusa touch (+ levels: more time)
+    // ================================================================================================================
+
+    private static PetrifiedEnemiesObjectiveManager? _petrified;
+
+    private static void Petrified(PetrifiedEnemiesObjectiveManager? statues)
+    {
+        _petrified = statues != null && !statues.isDespawning ? statues : null;
+        if (_petrified != null) LongerTimer(_petrified.timeLimitTimer, "Petrified Enemies");
+    }
+
+    /// <summary>An enemy the owner just killed (TaskmasterHook): during Petrified Enemies, maybe a statue takes its place.</summary>
+    public static void OwnerKilled(Enemy? enemy, EnemyHealthContainer health, Vector3 at, bool force = false)
+    {
+        var statues = _petrified;
+        if (statues == null || !Taskmaster.On(TaskUpgrade.Petrified) || !Taskmaster.IsHost) return;
+        if (health.IsBoss || (enemy != null && Tough(enemy, health))) return;
+        var now = Time.time;
+        force |= ForcePetrify;
+        if (!force && (now - _lastStatue < TaskmasterRules.StatueCooldown || !TaskmasterRules.Petrifies(Rng.NextDouble(), Statues))) return;
+        var type = enemy == null ? "" : enemy.EnemyType.ToString();
+        var prefab = type.Contains("Shield") && statues.petrifiedShieldCrabPrefab != null ? statues.petrifiedShieldCrabPrefab : statues.petrifiedFleshCrabPrefab;
+        if (prefab == null) return;
+        _lastStatue = now;
+        statues.SpawnPetrifiedEnemy(at, prefab);
+        Statues++;
+        TaskFx.Ring(at, 0.4f, 2.2f, 0.6f, new Color(0.8f, 0.78f, 0.7f, 1f), 0.3f);
+        ModLog.Info($"Taskmaster: a {(type.Length > 0 ? type : "enemy")} turned to stone ({Statues} this objective).");
+    }
+
+    // ================================================================================================================
+    // Clean: paint with spells (+ levels: less sludge to clean)
+    // ================================================================================================================
+
+    private static CleanObjectiveManager? _clean;
+
+    private static void Clean(CleanObjectiveManager? clean)
+    {
+        _clean = clean != null && !clean.isDespawning ? clean : null;
+        if (_clean == null) return;
+        var id = _clean.GetInstanceID();
+        if (Taskmaster.Factor > 1f && Done.Add(id))
+        {
+            var before = _clean.cleanCompletionTreshold;
+            _clean.cleanCompletionTreshold = before / Taskmaster.Factor;
+            ModLog.Info(FormattableString.Invariant($"Taskmaster: sludge zone done at {_clean.cleanCompletionTreshold:0.###} clean instead of {before:0.###}."));
+        }
+    }
+
+    /// <summary>The owner hit something at <paramref name="at"/> (TaskmasterHook): inside the sludge zone, a clean splash there.</summary>
+    public static bool OwnerHitAt(Vector3 at, bool force = false)
+    {
+        var clean = _clean;
+        if (clean == null || !Taskmaster.On(TaskUpgrade.Clean)) return false;
+        var zone = clean.cleanZone;
+        if (zone == null) return false;
+        var now = Time.time;
+        if (!force && now - _lastSplash < TaskmasterRules.SplashInterval) return false;
+        var bounds = zone.GetBounds();
+        if (!bounds.Contains(new Vector2(at.x, at.z))) return false;
+        _lastSplash = now;
+        if (!Splash(zone, at)) return false;
+        Paints++;
+        if (Paints <= 3) ModLog.Info(FormattableString.Invariant($"Taskmaster: spell splash cleaned sludge at ({at.x:0.#}, {at.z:0.#})."));
+        return true;
+    }
+
+    /// <summary>
+    /// Cleans a disc of the zone's mask: a flat disc in a layer only the zone's mask camera draws (so it stays clean
+    /// for the rest of the objective and nobody sees the disc itself), in the colour the zone counts as clean.
+    /// </summary>
+    private static bool Splash(CleanObjectiveZone zone, Vector3 at)
+    {
+        var maskCamera = zone.maskCamera;
+        if (maskCamera == null) return false;
+        if (SplashLayer == -2)
+        {
+            SplashLayer = -1;
+            var main = Camera.main == null ? ~0 : Camera.main.cullingMask;
+            for (var layer = 0; layer < 32; layer++)
+            {
+                var bit = 1 << layer;
+                if ((maskCamera.cullingMask & bit) == 0 || (main & bit) != 0) continue;
+                SplashLayer = layer;
+                break;
+            }
+
+            ModLog.Info(SplashLayer < 0
+                ? $"Taskmaster: the sludge mask camera shares all its layers with the main camera (mask {maskCamera.cullingMask:X}); spell splashes are off."
+                : $"Taskmaster: spell splashes draw in layer {SplashLayer} ({LayerMask.LayerToName(SplashLayer)}), mask camera {maskCamera.cullingMask:X}.");
+        }
+
+        if (SplashLayer < 0) return false;
+        var disc = TaskFx.Disc("TaskmasterSplash", TaskmasterRules.SplashRadius, CleanColour());
+        if (disc == null) return false;
+        disc.layer = SplashLayer;
+        disc.transform.position = new Vector3(at.x, zone.transform.position.y + 0.05f, at.z);
+        Splashes.Add(disc);
+        Helpers.Add(disc);
+        return true;
+    }
+
+    private static Color? _cleanColour;
+
+    /// <summary>The first of white / black / the zone's success colour that the game doesn't count as sludge.</summary>
+    private static Color CleanColour()
+    {
+        if (_cleanColour != null) return _cleanColour.Value;
+        var picked = Color.white;
+        foreach (var c in new[] { Color.white, Color.black, new Color(1f, 0f, 0f, 1f) })
+        {
+            if (CleanObjectiveZone.IsPixelColorSludge((Color32)c)) continue;
+            picked = c;
+            break;
+        }
+
+        ModLog.Info($"Taskmaster: the sludge mask counts {picked} as clean.");
+        _cleanColour = picked;
+        return picked;
+    }
+
+    public static float CleaningProgress => _clean == null || _clean.cleanZone == null ? -1f : _clean.cleanZone.CleaningProgress;
+
+    // ================================================================================================================
+    // Order: lightning fence (+ levels: more time)
+    // ================================================================================================================
+
+    private static void Order(OrderObjective? order, float now)
+    {
+        if (order == null || order.isDespawning) return;
+        LongerTimer(order.endTimer, "Order");
+        if (!Taskmaster.On(TaskUpgrade.Order)) return;
+        var pillars = order.interactableObjects;
+        if (pillars == null) return;
+        for (var i = 0; i < pillars.Count; i++)
+        {
+            var pillar = pillars[i];
+            if (pillar == null) continue;
+            var state = (int)pillar.state;
+            var before = OrderStates.TryGetValue(i, out var b) ? b : (int)OrderObjectiveInteractableState.Idle;
+            OrderStates[i] = state;
+            if (state == before) continue;
+            if (state == (int)OrderObjectiveInteractableState.Correct) PillarCorrect(order, i);
+            else if (state == (int)OrderObjectiveInteractableState.Incorrect) PillarWrong();
+        }
+
+        if (Fence.LinkCount == 0 || !Cool.TryUse(4, now, TaskmasterRules.ZapInterval)) return;
+        foreach (var (from, to) in Fence.Links())
+        {
+            if (from >= pillars.Count || to >= pillars.Count || pillars[from] == null || pillars[to] == null) continue;
+            var a = pillars[from].transform.position;
+            var b2 = pillars[to].transform.position;
+            var mid = (a + b2) * 0.5f;
+            var reach = Vector3.Distance(a, b2) * 0.5f + TaskmasterRules.FenceReach;
+            foreach (var (enemy, health, _) in EnemiesNear(mid, reach))
+            {
+                var p = enemy.transform.position;
+                if (TaskmasterRules.SegmentDistance(p.x, p.z, a.x, a.z, b2.x, b2.z) > TaskmasterRules.FenceReach) continue;
+                Hurt(health, TaskmasterRules.ShareDamage(health.MaxHealth, TaskmasterRules.ZapHealthShare, Tough(enemy, health)));
+                TaskFx.Ring(p, 0.2f, 1.2f, 0.25f, TaskFx.Spark, 0.12f);
+                Zaps++;
+            }
+        }
+    }
+
+    /// <summary>A pillar went to Correct: link it to the previous correct one (self-test calls this directly too).</summary>
+    public static void PillarCorrect(OrderObjective order, int index)
+    {
+        if (!Fence.Correct(index)) return;
+        var pillars = order.interactableObjects;
+        var links = 0;
+        TaskFx.ClearBeams();
+        foreach (var (from, to) in Fence.Links())
+        {
+            if (from >= pillars.Count || to >= pillars.Count || pillars[from] == null || pillars[to] == null) continue;
+            TaskFx.Beam(pillars[from].transform.position, pillars[to].transform.position);
+            links++;
+        }
+
+        ModLog.Info($"Taskmaster: lightning fence now has {links} beam(s).");
+    }
+
+    public static void PillarWrong()
+    {
+        if (Fence.LinkCount > 0) ModLog.Info("Taskmaster: wrong pillar, the lightning fence comes down.");
+        Fence.Wrong();
+        TaskFx.ClearBeams();
+    }
+
+    public static int FenceLinks => Fence.LinkCount;
+
+    // ================================================================================================================
+    // shared helpers
+    // ================================================================================================================
+
+    /// <summary>Levels on timed objectives without a progress bar to speed up: the time limit grows by the same percent, once.</summary>
+    private static void LongerTimer(CountDownTimer? timer, string what)
+    {
+        if (timer == null || Taskmaster.Factor <= 1f || !(timer.timeLimitInSeconds > 0f)) return;
+        if (!Done.Add(timer.Pointer.GetHashCode() ^ 0x5A5A)) return;
+        var before = timer.timeLimitInSeconds;
+        timer.timeLimitInSeconds = before * Taskmaster.Factor;
+        LastTimer2 = (before, timer.timeLimitInSeconds);
+        ModLog.Info(FormattableString.Invariant($"Taskmaster: {what} time limit {before:0} s -> {timer.timeLimitInSeconds:0} s."));
+    }
+
+    private static bool Tough(Enemy enemy, EnemyHealthContainer health) =>
+        health.IsBoss || enemy.EnemyType.ToString().StartsWith("Elite", StringComparison.Ordinal) || enemy.EnemyType == EnemyType.Crablodon || enemy.EnemyType == EnemyType.Hydra;
+
+    /// <summary>Living, not-corrupted enemies within <paramref name="reach"/> on the ground plane, with their Health.</summary>
+    public static List<(Enemy Enemy, EnemyHealthContainer Health, float Distance)> EnemiesNear(Vector3 center, float reach)
+    {
+        var found = new List<(Enemy, EnemyHealthContainer, float)>();
+        var all = Enemy.AllEnemies;
+        if (all == null) return found;
+        for (var i = 0; i < all.Count; i++)
+        {
+            var enemy = all[i];
+            if (enemy == null) continue;
+            var p = enemy.transform.position;
+            var d = TaskmasterRules.Distance(center.x, center.z, p.x, p.z);
+            if (d > reach) continue;
+            var hitbox = enemy.hitbox;
+            var health = hitbox == null || hitbox.HealthContainer == null ? null : hitbox.HealthContainer.TryCast<EnemyHealthContainer>();
+            if (health == null || !(health.CurrentHealth > 0f)) continue;
+            found.Add((enemy, health, d));
+        }
+
+        return found;
+    }
+
+    /// <summary>True while our own damage is being dealt (TaskmasterHook leaves it alone).</summary>
+    public static bool OwnHit { get; private set; }
+
+    /// <summary>Damage from the owner (the host's wizard) to an enemy, on the host, after resistances; no crit, no player multipliers.</summary>
+    public static void Hurt(EnemyHealthContainer health, float amount, bool own = true)
+    {
+        if (!(amount > 0f)) return;
+        var identity = Taskmaster.Identity;
+        var stats = identity == null ? null : identity.stats;
+        if (stats == null) return;
+        var spells = stats.GetEquippedSpells();
+        var spell = spells != null && spells.Count > 0 ? spells[0] : default;
+        var info = new PlayerSpellDamageInfo(Taskmaster.LocalClientId, spell, new IPlayerStats(stats.Pointer));
+        info.Damage = amount;
+        info.Element = ElementType.None;
+        info.CriticalChance = 0f;
+        OwnHit = own;
+        try
+        {
+            health.TakeDamage(amount, info, false);
+        }
+        finally
+        {
+            OwnHit = false;
+        }
+    }
+
+    /// <summary>Pushes an enemy with the game's own knockback (host). False if it has none.</summary>
+    public static bool Knock(Enemy enemy, Vector3 direction, float speed, float seconds)
+    {
+        if (!(seconds > 0f)) return false;
+        var knock = enemy.GetComponentInChildren<KnockbackController>();
+        if (knock == null)
+        {
+            ModLog.InfoOnce("tm-noknock-" + enemy.EnemyType, $"Taskmaster: {enemy.EnemyType} can't be knocked back.");
+            return false;
+        }
+
+        knock.DoKnockback(direction, speed, seconds);
+        return true;
+    }
+}

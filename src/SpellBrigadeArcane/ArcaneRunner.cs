@@ -90,6 +90,15 @@ public class ArcaneRunner : MonoBehaviour
 
         try
         {
+            Taskmaster.Update(now);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("taskmaster-update", ex, now);
+        }
+
+        try
+        {
             TierSevenHook.Update(now);
         }
         catch (Exception ex)

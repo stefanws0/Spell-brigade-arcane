@@ -1,0 +1,500 @@
+namespace SpellBrigadeArcane.Game;
+
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using SpellBrigadeArcane.Core;
+using UnityEngine;
+
+/// <summary>
+/// Taskmaster's steps for the Test Kit's hands-free self-test (orders 900-985, solo host): starts each side objective
+/// with its test switch on and the level bonus at +25%, sets up a small scene (a few enemies, a close-up camera) and checks
+/// what the upgrade did, with captures. Found by reflection like <see cref="KitSelfTest"/>; without the kit nothing runs.
+/// </summary>
+internal static class TaskmasterSelfTest
+{
+    private const string Mod = "Taskmaster";
+    private static Type? _api;
+
+    public static void Register()
+    {
+        try
+        {
+            _api = Type.GetType("SpellBrigadeTestKit.SelfTestApi, SpellBrigadeTestKit");
+            var add = _api?.GetMethod("AddStep");
+            if (add == null) return;
+            void Step(string name, int order, Func<IEnumerator> body) => add.Invoke(null, new object[] { Mod, name, order, body });
+            Step("setup", 900, Setup);
+            Step("Capture: circle pulse", 905, () => Run(TaskUpgrade.Capture, CaptureBody));
+            Step("Sacrifice: altar lure", 915, () => Run(TaskUpgrade.Sacrifice, SacrificeBody));
+            Step("Herding: pen and faster llamas", 925, () => Run(TaskUpgrade.Herding, HerdingBody));
+            Step("Push: crab kickers", 935, () => Run(TaskUpgrade.Push, PushBody));
+            Step("Collect: treasure sniffer", 945, () => Run(TaskUpgrade.Collect, CollectBody));
+            Step("Hunt: everyone's enemy", 955, () => Run(TaskUpgrade.Hunt, HuntBody));
+            Step("Petrified: medusa touch", 965, () => Run(TaskUpgrade.Petrified, PetrifiedBody));
+            Step("Clean: spell splashes", 970, () => Run(TaskUpgrade.Clean, CleanBody));
+            Step("Order: lightning fence", 975, () => Run(TaskUpgrade.Order, OrderBody));
+            Step("cleanup", 985, Cleanup);
+            ModLog.Info("TaskmasterSelfTest: steps registered with the Test Kit.");
+        }
+        catch (Exception ex)
+        {
+            ModLog.Warn($"TaskmasterSelfTest: can't register with the Test Kit ({ex.GetType().Name}: {ex.Message}).");
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------- kit calls
+
+    private static object? Call(string method, params object[] args)
+    {
+        try
+        {
+            return _api?.GetMethod(method)?.Invoke(null, args);
+        }
+        catch (Exception ex)
+        {
+            Mark($"{method} failed: {ex.InnerException?.Message ?? ex.Message}");
+            return null;
+        }
+    }
+
+    private static void Capture(string label) => Call("Capture", Mod, label);
+    private static bool Check(bool ok, string what) => Call("Check", Mod, ok, what) is true;
+    private static void Mark(string text) => Call("Mark", Mod, text);
+    private static void CloseUp(Vector3 at, float distance) => Call("CloseUp", at, distance);
+    private static void CloseUpFollow(Transform target, float distance) => Call("CloseUpFollow", target, distance);
+    private static void CloseUpOff() => Call("CloseUpOff");
+    private static void ClearEnemies() => Call("ClearEnemies");
+    private static void Quiet(bool on) => Call("Quiet", on);
+
+    private static string F(FormattableString s) => FormattableString.Invariant(s);
+
+    // ---------------------------------------------------------------------------------------------------- frame
+
+    private static IEnumerator Setup()
+    {
+        Call("HoldBoss", true);
+        Call("HoldElites", true);
+        var def = ArcaneState.Def(ArcaneId.Taskmaster);
+        Check(!def.ComingSoon, "Taskmaster is for sale in the 7th row");
+        Mark($"Llama Pen installed: {Taskmaster.LlamaPenInstalled}; objective configs: {ObjectiveList()}");
+        Check(Taskmaster.ToggleAndStart(TaskUpgrade.Nest).Contains("no Nest objective"), "Alt+6 (Nest) says the game has no Nest objective");
+        Taskmaster.Switches.Force(TaskUpgrade.Nest, false);
+        Taskmaster.ProgressOverride = 25f;
+        Check(Math.Abs(Taskmaster.Factor - 1.25f) < 0.001f, "level bonus +25% gives factor 1.25");
+        yield return 0.5f;
+    }
+
+    private static string ObjectiveList()
+    {
+        var parts = new List<string>();
+        foreach (Objective o in Enum.GetValues(typeof(Objective)))
+        {
+            ObjectiveConfiguration? config = null;
+            try
+            {
+                config = ObjectiveConfigurationRepository.GetObjectiveConfiguration(o);
+            }
+            catch
+            {
+                // not every enum value has a configuration
+            }
+
+            parts.Add(config == null ? $"{o}=none" : $"{o}{(config.IsComingSoon ? "(soon)" : "")}");
+        }
+
+        return string.Join(", ", parts);
+    }
+
+    private static IEnumerator Cleanup()
+    {
+        EndObjective();
+        Taskmaster.Switches.Clear();
+        Taskmaster.ProgressOverride = null;
+        Taskmaster.OwnerEverywhere = false;
+        TaskUpgrades.ForcePetrify = false;
+        CloseUpOff();
+        Quiet(false);
+        Call("HoldBoss", false);
+        Call("HoldElites", false);
+        yield return 0.5f;
+    }
+
+    /// <summary>Ends whatever objective runs, switches this upgrade on, starts its objective, runs the body, cleans up.</summary>
+    private static IEnumerator Run(TaskUpgrade upgrade, Func<IEnumerator> body)
+    {
+        if (EndObjective()) yield return 5f;
+        Quiet(true);
+        ClearEnemies();
+        Taskmaster.Switches.Clear();
+        var text = Taskmaster.ToggleAndStart(upgrade, true);
+        Mark(text);
+        var until = Time.time + 10f;
+        while (Taskmaster.Kind != upgrade && Time.time < until) yield return null;
+        if (!Check(Taskmaster.Kind == upgrade, $"{upgrade} objective is running with its upgrade ({text})")) yield break;
+        yield return 1.5f; // let it spawn its pieces
+        var inner = body();
+        while (true)
+        {
+            object? current;
+            try
+            {
+                if (!inner.MoveNext()) break;
+                current = inner.Current;
+            }
+            catch (Exception ex)
+            {
+                Check(false, $"{upgrade} step threw {ex.GetType().Name}: {ex.Message}");
+                break;
+            }
+
+            yield return current;
+        }
+
+        Mark($"{upgrade}: {TaskUpgrades.Summary()}");
+        CloseUpOff();
+        Taskmaster.OwnerEverywhere = false;
+        Taskmaster.Switches.Force(upgrade, false);
+        EndObjective();
+        ClearEnemies();
+        yield return 5f;
+    }
+
+    private static bool EndObjective()
+    {
+        var director = ObjectiveDirector.Instance;
+        var active = director == null ? null : director.ActiveObjective;
+        if (active == null) return false;
+        try
+        {
+            active.EndObjective(true);
+        }
+        catch (Exception ex)
+        {
+            Mark($"ending the objective threw {ex.GetType().Name}: {ex.Message}");
+        }
+
+        return true;
+    }
+
+    private static IEnumerator WaitFor(Func<bool> done, float seconds)
+    {
+        var until = Time.time + seconds;
+        while (!done() && Time.time < until) yield return null;
+    }
+
+    private static T? Manager<T>() where T : Il2CppSystem.Object
+    {
+        var active = Taskmaster.Objective;
+        return active == null ? null : active.TryCast<T>();
+    }
+
+    /// <summary>Spawns enemies of one type on a ring around a point (host), returns them.</summary>
+    private static List<Enemy> Spawn(EnemyType type, Vector3 center, float radius, int count)
+    {
+        var made = new List<Enemy>();
+        var spawner = EnemySpawner.Instance;
+        var prefab = spawner == null || spawner.enemyPrefabRegistry == null ? null : spawner.enemyPrefabRegistry.GetPrefab(type);
+        if (prefab == null)
+        {
+            Mark($"no {type} prefab to spawn");
+            return made;
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            var a = i * Mathf.PI * 2f / count;
+            var at = center + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius);
+            var spawned = spawner!.SpawnEnemy(prefab, at, EnemySpawnRotation.Random);
+            var enemy = spawned == null ? null : spawned.GetComponent<Enemy>();
+            if (enemy != null) made.Add(enemy);
+        }
+
+        Mark($"spawned {made.Count} {type}");
+        return made;
+    }
+
+    private static EnemyHealthContainer? Health(Enemy enemy)
+    {
+        var hitbox = enemy == null ? null : enemy.hitbox;
+        return hitbox == null || hitbox.HealthContainer == null ? null : hitbox.HealthContainer.TryCast<EnemyHealthContainer>();
+    }
+
+    private static float MeanDistance(List<Enemy> enemies, Vector3 to)
+    {
+        var sum = 0f;
+        var n = 0;
+        foreach (var e in enemies)
+        {
+            if (e == null) continue;
+            var p = e.transform.position;
+            sum += TaskmasterRules.Distance(p.x, p.z, to.x, to.z);
+            n++;
+        }
+
+        return n == 0 ? float.NaN : sum / n;
+    }
+
+    // ---------------------------------------------------------------------------------------------------- bodies
+
+    private static IEnumerator CaptureBody()
+    {
+        var capture = Manager<CaptureObjectiveManager>();
+        var points = capture == null ? null : capture.spawnedCapturePoints;
+        if (!Check(points != null && points.Count > 0, "capture circles found")) yield break;
+        var point = points![0];
+        var center = point.transform.position;
+        Mark(F($"circle radius {point.currentRadius:0.#}, capture time {point.captureTimeInSeconds:0.#} s"));
+
+        // levels: put the wizard in the circle and compare the fill speed at +0% and +25%
+        var body = Taskmaster.Identity == null ? null : Taskmaster.Identity.currentGameplayPlayer;
+        if (body != null) body.transform.position = center;
+        yield return 1f;
+        var rate0 = 0f;
+        var rate25 = 0f;
+        Taskmaster.ProgressOverride = 0f;
+        var t0 = point.captureTimer;
+        yield return 2f;
+        rate0 = (point.captureTimer - t0) / 2f;
+        Taskmaster.ProgressOverride = 25f;
+        t0 = point.captureTimer;
+        yield return 2f;
+        rate25 = (point.captureTimer - t0) / 2f;
+        Mark(F($"fill speed in the circle: {rate0:0.###}/s at +0%, {rate25:0.###}/s at +25%"));
+        if (rate0 > 0f) Check(Math.Abs(rate25 / rate0 - 1.25f) < 0.12f, F($"+25% fills the circle 1.25x as fast ({rate25 / rate0:0.##}x)"));
+        else Mark("the wizard couldn't be moved into the circle, fill speed not measured");
+
+        // pulse: fill it past half, enemies around it
+        Taskmaster.OwnerEverywhere = true;
+        point.captureTimer = Math.Max(point.captureTimer, point.captureTimeInSeconds * 0.55f);
+        var reach = point.currentRadius * TaskmasterRules.PulseRadiusFactor;
+        var enemies = Spawn(EnemyType.FleshCrab, center, reach * 0.6f, 6);
+        CloseUp(center, reach * 2.6f);
+        yield return 0.8f;
+        var before = MeanDistance(enemies, center);
+        var pulses = TaskUpgrades.Pulses;
+        yield return WaitFor(() => TaskUpgrades.Pulses > pulses, 4f);
+        yield return 0.2f;
+        Capture("capture-pulse");
+        Check(TaskUpgrades.Pulses > pulses, $"the circle pulsed ({TaskUpgrades.Pulses})");
+        Check(TaskUpgrades.PulseHits > 0, $"the pulse hit enemies ({TaskUpgrades.PulseHits})");
+        yield return 0.4f;
+        var after = MeanDistance(enemies, center);
+        Check(after > before + 1f, F($"the pulse knocked enemies away ({before:0.#} -> {after:0.#} from the centre)"));
+    }
+
+    private static IEnumerator SacrificeBody()
+    {
+        var sacrifice = Manager<SacrificeObjectiveManager>();
+        var altar = sacrifice == null ? null : sacrifice.activeSacrificePoint;
+        if (!Check(altar != null, "altar found")) yield break;
+        var center = altar!.transform.position;
+        var enemies = Spawn(EnemyType.FleshCrab, center, TaskmasterRules.LureRadius * 0.8f, 6);
+        CloseUp(center, TaskmasterRules.LureRadius * 2.2f);
+        yield return 0.5f;
+        var before = MeanDistance(enemies, center);
+        var lures = TaskUpgrades.Lures;
+        yield return WaitFor(() => TaskUpgrades.Lures > lures, TaskmasterRules.LureInterval + 1f);
+        yield return 0.25f;
+        Capture("sacrifice-lure");
+        yield return 0.4f;
+        var after = MeanDistance(enemies, center);
+        Check(TaskUpgrades.Lures > lures && TaskUpgrades.Lured > 0, $"the altar lured enemies ({TaskUpgrades.Lured} pulls)");
+        Check(after < before - 3f, F($"lured enemies came closer ({before:0.#} -> {after:0.#} from the altar)"));
+
+        // levels: kill one on the altar, the sacrifice counts 1.25x
+        var progress = sacrifice!.progress.Value;
+        var victims = Spawn(EnemyType.FleshCrab, center, 0.5f, 1);
+        yield return 0.5f;
+        foreach (var v in victims)
+        {
+            var h = Health(v);
+            if (h != null) TaskUpgrades.Hurt(h, h.MaxHealth * 5f, false);
+        }
+
+        yield return 1f;
+        Mark(F($"altar progress {progress:0.###} -> {sacrifice.progress.Value:0.###}, Taskmaster bonus {TaskUpgrades.BonusProgress:0.###}"));
+        Check(TaskUpgrades.BonusProgress > 0f, "a sacrifice counted extra with +25%");
+    }
+
+    private static IEnumerator HerdingBody()
+    {
+        var herd = Manager<HerdingObjectiveManager>();
+        var llamas = herd == null ? null : herd.currentHerdingTargets;
+        if (!Check(llamas != null && llamas.Count > 0, "llamas found")) yield break;
+        var lama = llamas![0];
+        lama.SetWillFollowHerders(true);
+        yield return 0.5f;
+        Mark(F($"llama follow speed {lama.followSpeed:0.##}"));
+        Check(TaskUpgrades.Summary() != null && lama.followSpeed > 0f, "llama has a follow speed");
+        var zone = lama.GetZonePosition();
+        lama.transform.position = zone;
+        CloseUp(zone, HerdingObjectiveManager.ZoneRadius * 3f);
+        yield return 1.5f;
+        Capture("herding-pen");
+        if (Taskmaster.LlamaPenInstalled)
+        {
+            Check(TaskUpgrades.Decharmed == 0, "Llama Pen is installed, so Taskmaster leaves the pen to it");
+        }
+        else
+        {
+            Check(TaskUpgrades.Decharmed > 0, $"a llama in the zone stops following ({TaskUpgrades.Decharmed})");
+            Check(!lama.WillFollowHerders, "that llama no longer follows");
+        }
+    }
+
+    private static IEnumerator PushBody()
+    {
+        var push = Manager<PushObjectiveManager>();
+        var cores = push == null ? null : push.spawnedPushables;
+        if (!Check(cores != null && cores.Count > 0, "cores found")) yield break;
+        Taskmaster.OwnerEverywhere = true;
+        var core = cores![0];
+        var zone = push!.transform.position;
+        Mark(F($"core push force {core.pushForce:0.#}"));
+        var c = core.transform.position;
+        var before = TaskmasterRules.Distance(c.x, c.z, zone.x, zone.z);
+        CloseUp(c, 9f);
+        var kicks = TaskUpgrades.Kicks;
+        yield return WaitFor(() => TaskUpgrades.Kicks > kicks, 3f);
+        yield return 0.2f;
+        Capture("push-kick");
+        yield return 1.5f;
+        c = core.transform.position;
+        var after = TaskmasterRules.Distance(c.x, c.z, zone.x, zone.z);
+        Check(TaskUpgrades.Kicks > kicks, $"crabs kicked a core ({TaskUpgrades.Kicks})");
+        Check(after < before - 0.5f, F($"the core moved toward the zone ({before:0.#} -> {after:0.#})"));
+        Check(TaskFx.Made > 0, $"crab models made ({TaskFx.Made} effects so far)");
+    }
+
+    private static IEnumerator CollectBody()
+    {
+        var collect = Manager<CollectObjectiveManager>();
+        if (!Check(collect != null, "collect objective found")) yield break;
+        yield return WaitFor(() => TaskUpgrades.Sniffer != null, 3f);
+        var sniffer = TaskUpgrades.Sniffer;
+        if (!Check(sniffer != null, "the treasure sniffer is out")) yield break;
+        CloseUpFollow(sniffer!, 7f);
+        var start = sniffer!.position;
+        yield return 3f;
+        Capture("collect-sniffer");
+        var moved = Vector3.Distance(start, sniffer.position);
+        Check(moved > 2f, F($"the sniffer ran toward an item ({moved:0.#} units)"));
+        var (before, after) = TaskUpgrades.LastTimer2;
+        Check(after > before * 1.2f, F($"+25% gives more time ({before:0} -> {after:0} s)"));
+    }
+
+    private static IEnumerator HuntBody()
+    {
+        var hunt = Manager<HuntTargetObjective>();
+        var target = hunt == null ? null : hunt.currentHuntTarget;
+        var health = target == null ? null : target.HealthContainer;
+        if (!Check(target != null && health != null, "hunt target found")) yield break;
+        var center = target!.transform.position;
+        Spawn(EnemyType.FleshCrab, center, 8f, 6);
+        CloseUpFollow(target.transform, 12f);
+        var hp = health!.CurrentHealth;
+        yield return WaitFor(() => TaskUpgrades.Bites > 0, 6f);
+        yield return 0.3f;
+        Capture("hunt-bites");
+        Check(TaskUpgrades.Bites > 0 && TaskUpgrades.BiteDamage > 0f, F($"enemies bite the hunt target ({TaskUpgrades.Bites} bites, {TaskUpgrades.BiteDamage:0} damage)"));
+        Check(health.CurrentHealth < hp, F($"the target lost health ({hp:0} -> {health.CurrentHealth:0})"));
+
+        // levels: one of the owner's hits counts 1.25x
+        hp = health.CurrentHealth;
+        var scaled = TaskUpgrades.ScaledHits;
+        TaskUpgrades.Hurt(health, 100f, false);
+        var lost = hp - health.CurrentHealth;
+        Check(TaskUpgrades.ScaledHits > scaled, "your hit on the target was scaled");
+        Mark(F($"a 100 hit took {lost:0.#} health"));
+    }
+
+    private static IEnumerator PetrifiedBody()
+    {
+        var statues = Manager<PetrifiedEnemiesObjectiveManager>();
+        if (!Check(statues != null, "petrified objective found")) yield break;
+        var player = Taskmaster.PlayerPosition() ?? Vector3.zero;
+        var spot = player + new Vector3(5f, 0f, 0f);
+        var count = statues!.petrifiedEnemies == null ? 0 : statues.petrifiedEnemies.Count;
+        TaskUpgrades.ForcePetrify = true;
+        var victims = Spawn(EnemyType.FleshCrab, spot, 0.5f, 1);
+        yield return 0.6f;
+        CloseUp(spot, 8f);
+        foreach (var v in victims)
+        {
+            var h = Health(v);
+            if (h != null) TaskUpgrades.Hurt(h, h.MaxHealth * 5f, false);
+        }
+
+        TaskUpgrades.ForcePetrify = false;
+        yield return 1f;
+        Capture("petrified-statue");
+        var now = statues.petrifiedEnemies == null ? 0 : statues.petrifiedEnemies.Count;
+        Check(TaskUpgrades.Statues > 0, $"your kill turned to stone ({TaskUpgrades.Statues})");
+        Check(now > count, $"the objective has a new statue ({count} -> {now})");
+        var (before, after) = TaskUpgrades.LastTimer2;
+        Check(after > before * 1.2f, F($"+25% gives more time ({before:0} -> {after:0} s)"));
+    }
+
+    private static IEnumerator CleanBody()
+    {
+        var clean = Manager<CleanObjectiveManager>();
+        var zone = clean == null ? null : clean.cleanZone;
+        if (!Check(zone != null, "sludge zone found")) yield break;
+        Mark(F($"clean threshold {clean!.cleanCompletionTreshold:0.###}"));
+        var bounds = zone!.GetBounds();
+        var c = bounds.center;
+        var center = new Vector3(c.x, zone.transform.position.y, c.y);
+        CloseUp(center, Math.Max(bounds.width, bounds.height) * 1.2f);
+        yield return 1f;
+        var before = TaskUpgrades.CleaningProgress;
+        Capture("clean-before");
+        for (var i = 0; i < 8; i++)
+        {
+            var a = i * Mathf.PI * 2f / 8f;
+            var r = Math.Min(bounds.width, bounds.height) * 0.25f;
+            TaskUpgrades.OwnerHitAt(center + new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r), true);
+        }
+
+        // and one from a real hit: an enemy in the zone takes the owner's damage
+        var victims = Spawn(EnemyType.FleshCrab, center, 0.5f, 1);
+        yield return 0.5f;
+        var paints = TaskUpgrades.Paints;
+        foreach (var v in victims)
+        {
+            var h = Health(v);
+            if (h != null) TaskUpgrades.Hurt(h, 1f, false);
+        }
+
+        yield return 1.5f;
+        Capture("clean-after");
+        var after = TaskUpgrades.CleaningProgress;
+        Check(TaskUpgrades.SplashLayer >= 0, $"splashes have a layer only the sludge mask sees ({TaskUpgrades.SplashLayer})");
+        Check(TaskUpgrades.Paints > paints, $"an owner hit in the zone splashed ({TaskUpgrades.Paints})");
+        Check(after > before + 0.01f, F($"splashes cleaned sludge ({before:0.###} -> {after:0.###})"));
+    }
+
+    private static IEnumerator OrderBody()
+    {
+        var order = Manager<OrderObjective>();
+        var pillars = order == null ? null : order.interactableObjects;
+        if (!Check(pillars != null && pillars.Count >= 2, "pillars found")) yield break;
+        TaskUpgrades.PillarCorrect(order!, 0);
+        TaskUpgrades.PillarCorrect(order!, 1);
+        Check(TaskUpgrades.FenceLinks == 1 && TaskFx.BeamCount == 1, $"two correct pillars make one beam ({TaskUpgrades.FenceLinks} link, {TaskFx.BeamCount} beam)");
+        var a = pillars![0].transform.position;
+        var b = pillars[1].transform.position;
+        var mid = (a + b) * 0.5f;
+        Spawn(EnemyType.FleshCrab, mid, 0.3f, 2);
+        CloseUp(mid, Vector3.Distance(a, b) * 1.4f + 4f);
+        var zaps = TaskUpgrades.Zaps;
+        yield return WaitFor(() => TaskUpgrades.Zaps > zaps, 3f);
+        yield return 0.1f;
+        Capture("order-fence");
+        Check(TaskUpgrades.Zaps > zaps, $"the fence zapped enemies on it ({TaskUpgrades.Zaps})");
+        TaskUpgrades.PillarWrong();
+        Check(TaskFx.BeamCount == 0, "a wrong pillar takes the fence down");
+        var (before, after) = TaskUpgrades.LastTimer2;
+        Check(after > before * 1.2f, F($"+25% gives more time ({before:0} -> {after:0} s)"));
+    }
+}

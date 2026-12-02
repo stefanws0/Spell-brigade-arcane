@@ -20,10 +20,10 @@ public class CatalogTests
     }
 
     [Fact]
-    public void SeventhTier_OnlyCollectorAndGambleAreForSale()
+    public void SeventhTier_OnlyMinionmancerIsStillComingSoon()
     {
         var seventh = Catalog.InTier(Catalog.Build(), Catalog.SeventhTier);
-        Assert.Equal(new[] { ArcaneId.Collector, ArcaneId.Gamble }, seventh.Where(d => !d.ComingSoon).Select(d => d.Id));
+        Assert.Equal(new[] { ArcaneId.Collector, ArcaneId.Taskmaster, ArcaneId.Gamble }, seventh.Where(d => !d.ComingSoon).Select(d => d.Id));
         Assert.All(Catalog.InTier(Catalog.Build(), Catalog.SixthTier), d => Assert.False(d.ComingSoon));
     }
 

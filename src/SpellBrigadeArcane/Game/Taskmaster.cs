@@ -1,0 +1,175 @@
+namespace SpellBrigadeArcane.Game;
+
+using System;
+using System.Collections.Generic;
+using SpellBrigadeArcane.Core;
+using UnityEngine;
+
+/// <summary>
+/// Taskmaster (tier 7): its levels make side objectives progress faster, its Mastery gives every side objective its own
+/// upgrade (spec "Taskmaster: objective upgrades", 29 Nov). Each frame it finds the running objective through the game's
+/// <c>ObjectiveDirector</c> and hands it to that objective's upgrade (TaskUpgrades.cs).
+///
+/// Co-op: the objectives' logic and the enemies run on the host, so the upgrades run on the host's PC, for the host's
+/// own Taskmaster (owner-only: only the owner's hits paint, petrify and get scaled). A co-op client with Taskmaster gets
+/// only the treasure sniffer (it's a guide on their own screen); everything else is logged once and left alone.
+/// </summary>
+internal static class Taskmaster
+{
+    /// <summary>Test switches (Alt+digit, self-test): upgrades that run without the Mastery.</summary>
+    public static readonly TaskSwitches Switches = new();
+
+    /// <summary>Self-test aid: treat the owner as standing next to every circle and core.</summary>
+    public static bool OwnerEverywhere { get; set; }
+
+    /// <summary>Self-test aid: level bonus to use instead of the bought one (percent), or null.</summary>
+    public static float? ProgressOverride { get; set; }
+
+    private static IAmObjective? _objective;
+    private static IntPtr _objectivePtr;
+    private static TaskUpgrade? _kind;
+    private static string _kindName = "";
+    private static float _endedAt = -1f;
+
+    /// <summary>The running objective's upgrade (null: none, the end boss, or not in a mission).</summary>
+    public static TaskUpgrade? Kind => _objective == null ? null : _kind;
+
+    public static IAmObjective? Objective => _objective;
+
+    public static ulong LocalClientId { get; private set; }
+
+    public static GameplayPlayerIdentity? Identity { get; private set; }
+
+    public static bool IsHost { get; private set; }
+
+    /// <summary>Objective progress bonus from the levels, in percent.</summary>
+    public static float ProgressPercent => ProgressOverride ?? MissionBonuses.TaskmasterProgressPercent;
+
+    public static float Factor => TaskmasterRules.Factor(ProgressPercent);
+
+    public static bool Mastery => MissionBonuses.TaskmasterMasteryActive;
+
+    /// <summary>This upgrade runs now (Mastery, or its test switch).</summary>
+    public static bool On(TaskUpgrade upgrade) => Switches.IsOn(upgrade, Mastery);
+
+    /// <summary>The local wizard's position (or null between lives).</summary>
+    public static Vector3? PlayerPosition()
+    {
+        var identity = Identity;
+        var body = identity == null ? null : identity.currentGameplayPlayer;
+        return body == null ? null : body.transform.position;
+    }
+
+    /// <summary>The TakeDamage hook is needed: Hunt levels, Clean splashes or Petrified statues on the owner's hits.</summary>
+    public static bool WantsHits => Kind switch
+    {
+        TaskUpgrade.Hunt => IsHost && Factor > 1f,
+        TaskUpgrade.Clean => IsHost && On(TaskUpgrade.Clean),
+        TaskUpgrade.Petrified => IsHost && On(TaskUpgrade.Petrified),
+        _ => false,
+    };
+
+    public static bool LlamaPenInstalled { get; private set; }
+
+    private static bool _llamaPenChecked;
+
+    public static void Update(float now)
+    {
+        TaskFx.Update();
+        var identity = MissionBonuses.Identity;
+        if (identity == null)
+        {
+            if (_objective != null) End("left the mission");
+            Identity = null;
+            return;
+        }
+
+        Identity = identity;
+        LocalClientId = identity.OwnerClientId;
+        var anything = ProgressPercent > 0f || Mastery || Switches.Any;
+        if (!anything)
+        {
+            if (_objective != null) End("Taskmaster off");
+            return;
+        }
+
+        if (!_llamaPenChecked)
+        {
+            _llamaPenChecked = true;
+            LlamaPenInstalled = BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.ContainsKey("com.stefanws0.spellbrigadelamapen");
+            if (LlamaPenInstalled)
+                ModLog.Info("Taskmaster: the Llama Pen mod is installed, so it keeps doing the pen; Taskmaster's Herding upgrade only adds the faster following.");
+        }
+
+        var director = ObjectiveDirector.Instance;
+        if (director == null)
+        {
+            if (_objective != null) End("no objective director");
+            return;
+        }
+
+        IsHost = director.IsServer;
+        var active = director.ActiveObjective;
+        if (active == null)
+        {
+            if (_objective != null) End("objective over");
+            TaskUpgrades.Linger(now); // effects that finish after the objective (statues, fences coming down)
+            return;
+        }
+
+        if (active.Pointer != _objectivePtr) Begin(active, now);
+        if (_kind == null) return;
+        try
+        {
+            TaskUpgrades.Tick(_kind.Value, active, now);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("taskmaster-" + _kindName, ex, now);
+        }
+    }
+
+    private static void Begin(IAmObjective objective, float now)
+    {
+        if (_objective != null) End("next objective");
+        _objective = objective;
+        _objectivePtr = objective.Pointer;
+        var config = objective.GetConfiguration();
+        _kindName = config == null ? "unknown" : config.Objective.ToString();
+        _kind = TaskmasterRules.ForObjective(_kindName);
+        var on = _kind != null && On(_kind.Value);
+        ModLog.Info(FormattableString.Invariant(
+            $"Taskmaster: objective {_kindName} started ({(IsHost ? "host" : "co-op client")}); progress +{ProgressPercent:0.#}%, upgrade {(_kind == null ? "none (end boss)" : TaskmasterRules.Title(_kind.Value) + (on ? " ON" : " off"))}."));
+        if (!IsHost && _kind != TaskUpgrade.Collect)
+            ModLog.InfoOnce("taskmaster-client", "Taskmaster: you're a co-op client, so objective upgrades run on the host's PC (only the treasure sniffer shows on yours).");
+        TaskUpgrades.Begin(now);
+    }
+
+    private static void End(string why)
+    {
+        ModLog.Info($"Taskmaster: objective {_kindName} ended ({why}). {TaskUpgrades.Summary()}");
+        TaskUpgrades.End();
+        _objective = null;
+        _objectivePtr = IntPtr.Zero;
+        _kind = null;
+        _endedAt = Time.time;
+    }
+
+    /// <summary>Test hotkey / self-test: switch one upgrade on (or off) and, as host with no objective running, start its objective.</summary>
+    public static string ToggleAndStart(TaskUpgrade upgrade, bool? on = null, bool start = true)
+    {
+        var state = on ?? !Switches.IsForced(upgrade);
+        Switches.Force(upgrade, state);
+        var text = $"{TaskmasterRules.Title(upgrade)} ({upgrade}) test switch {(state ? "ON" : "off")}";
+        if (!state || !start) return text + ".";
+        var director = ObjectiveDirector.Instance;
+        if (director == null) return text + "; not in a run.";
+        if (!director.IsServer) return text + "; only the host can start objectives.";
+        if (director.ActiveObjective != null) return text + "; an objective is already running.";
+        if (upgrade == TaskUpgrade.Nest) return text + "; the game has no Nest objective (only its name), so nothing to start.";
+        if (!Enum.TryParse<Objective>(TaskmasterRules.ObjectiveName(upgrade), out var type)) return text + "; unknown objective.";
+        if (_endedAt >= 0f && Time.time - _endedAt < 4f) return text + "; the last objective is still clearing away, try again in a few seconds.";
+        var started = director.StartObjective(type);
+        return text + (started == null ? $"; the game started no {type} objective." : $"; started a {type} objective.");
+    }
+}

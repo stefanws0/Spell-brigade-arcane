@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.0
+
+- Taskmaster is for sale in the seventh tier. Each level makes side objectives go faster (up to +25%): capture circles fill faster while you stand in them, altar sacrifices count for more, herded llamas walk faster, cores push harder, the sludge zone needs less cleaning and your hits on the hunt target count for more. Objectives with only a timer (items, statues, pillars) get that much more time instead.
+- Taskmaster Mastery, Objective Upgrades: every side objective gets a helper.
+  - Capture, circle pulse: a circle that is half full pulses every 3 s, hurting and knocking back enemies around it.
+  - Sacrifice, altar lure: every 4 s the altar pulls nearby enemies toward it.
+  - Herding: charmed llamas follow 1.5x as fast and stay in the pen once they reach it (left to the Llama Pen mod when that is installed).
+  - Push, crab kickers: two crabs wait behind each core and kick it toward the zone when you are near.
+  - Collect, treasure sniffer: a little creature runs to the nearest item and waits next to it.
+  - Hunt, everyone's enemy: enemies near the hunt target are pulled in and bite it.
+  - Petrified Enemies, medusa touch: enemies you kill sometimes turn into another statue (20%, up to 12).
+  - Clean, paint with spells: your hits inside the sludge zone clean a splash of sludge.
+  - Order, lightning fence: correct pillars are linked by lightning that zaps enemies; a wrong pillar takes it down.
+  - The game has no Nest objective yet (only its name), so its upgrade waits for it.
+- Co-op: the upgrades run on the host for the host's own Taskmaster; a co-op client only sees their treasure sniffer.
+- Test hotkeys (`[Debug] TestHotkeys`): Alt+1 to Alt+0 switch one upgrade on without the Mastery and, as host with no objective running, start its objective: Alt+1 Herding, Alt+2 Push, Alt+3 Capture, Alt+4 Sacrifice, Alt+5 Collect, Alt+6 Nest, Alt+7 Hunt, Alt+8 Petrified Enemies, Alt+9 Clean, Alt+0 Order.
+
 ## 0.6.0
 
 - New seventh tier, next to the sixth. It opens at 16 Masteries (the game's and the sixth tier's together) and its levels raise new stats only. This release sells two of its four enchantments: Collector and Gamble. Taskmaster and Minionmancer are shown as "coming soon".

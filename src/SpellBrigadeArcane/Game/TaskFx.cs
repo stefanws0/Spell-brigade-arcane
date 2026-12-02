@@ -1,0 +1,302 @@
+namespace SpellBrigadeArcane.Game;
+
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+/// <summary>
+/// Taskmaster's visuals, on this PC only (co-op players without the mod see the game's own effects only): expanding
+/// rings (circle pulse, altar lure, bites, zaps), lightning beams (fence) and copies of the game's own creature models
+/// (crab kickers, treasure sniffer). Everything here is cosmetic: a failure is logged once and the effect skipped.
+/// </summary>
+internal static class TaskFx
+{
+    private const int RingPoints = 72;
+
+    private static readonly List<RingFx> Rings = new();
+    private static readonly List<BeamFx> Beams = new();
+    private static Material? _material;
+    private static int _made;
+
+    /// <summary>Visual effects made so far (self-test).</summary>
+    public static int Made => _made;
+
+    /// <summary>Rings and beams alive right now (self-test).</summary>
+    public static int Alive => Rings.Count + Beams.Count;
+
+    public static readonly Color Gold = new(1f, 0.78f, 0.25f, 1f);
+    public static readonly Color Violet = new(0.72f, 0.35f, 1f, 1f);
+    public static readonly Color Blood = new(1f, 0.25f, 0.2f, 1f);
+    public static readonly Color Spark = new(0.55f, 0.9f, 1f, 1f);
+
+    private static Material? Material()
+    {
+        if (_material != null) return _material;
+        foreach (var name in new[] { "Sprites/Default", "UI/Default", "Universal Render Pipeline/Unlit" })
+        {
+            var shader = Shader.Find(name);
+            if (shader == null) continue;
+            _material = new Material(shader) { name = "TaskmasterFx", hideFlags = HideFlags.DontUnloadUnusedAsset };
+            _material.renderQueue = 3100;
+            ModLog.Info($"Taskmaster: effects use shader '{name}'.");
+            return _material;
+        }
+
+        ModLog.WarnOnce("taskfx-shader", "Taskmaster: no unlit shader found; rings and beams are off.");
+        return null;
+    }
+
+    private static LineRenderer? Line(string name, int points, float width, Color color, bool loop)
+    {
+        var material = Material();
+        if (material == null) return null;
+        var go = new GameObject(name);
+        var line = go.AddComponent<LineRenderer>();
+        line.sharedMaterial = material;
+        line.useWorldSpace = true;
+        line.loop = loop;
+        line.positionCount = points;
+        line.widthMultiplier = width;
+        line.numCapVertices = 2;
+        line.numCornerVertices = 2;
+        line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        line.receiveShadows = false;
+        line.startColor = color;
+        line.endColor = color;
+        _made++;
+        return line;
+    }
+
+    /// <summary>A flat ring on the ground that grows from <paramref name="from"/> to <paramref name="to"/> and fades out.</summary>
+    public static void Ring(Vector3 center, float from, float to, float seconds, Color color, float width = 0.35f)
+    {
+        try
+        {
+            var line = Line("TaskmasterRing", RingPoints, width, color, true);
+            if (line == null) return;
+            var ring = new RingFx(line, center + Vector3.up * 0.15f, from, to, seconds, color, Time.time);
+            ring.Draw(0f);
+            Rings.Add(ring);
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("taskfx-ring", $"Taskmaster: a ring effect failed ({ex.GetType().Name}: {ex.Message}).");
+        }
+    }
+
+    /// <summary>A jagged lightning beam between two points; stays until <see cref="ClearBeams"/>.</summary>
+    public static void Beam(Vector3 a, Vector3 b)
+    {
+        try
+        {
+            var segments = Math.Clamp((int)(Vector3.Distance(a, b) / 0.8f), 4, 40);
+            var line = Line("TaskmasterFence", segments + 1, 0.22f, Spark, false);
+            if (line == null) return;
+            var beam = new BeamFx(line, a + Vector3.up * 1.2f, b + Vector3.up * 1.2f, segments);
+            beam.Draw();
+            Beams.Add(beam);
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("taskfx-beam", $"Taskmaster: a beam effect failed ({ex.GetType().Name}: {ex.Message}).");
+        }
+    }
+
+    public static int BeamCount => Beams.Count;
+
+    public static void ClearBeams()
+    {
+        foreach (var beam in Beams) beam.Destroy();
+        Beams.Clear();
+    }
+
+    /// <summary>Animates rings (grow + fade) and makes beams crackle. Every frame.</summary>
+    public static void Update()
+    {
+        var now = Time.time;
+        for (var i = Rings.Count - 1; i >= 0; i--)
+        {
+            var ring = Rings[i];
+            var t = (now - ring.Start) / ring.Seconds;
+            if (t >= 1f || ring.Line == null)
+            {
+                ring.Destroy();
+                Rings.RemoveAt(i);
+                continue;
+            }
+
+            ring.Draw(t);
+        }
+
+        for (var i = Beams.Count - 1; i >= 0; i--)
+        {
+            if (Beams[i].Line == null)
+            {
+                Beams.RemoveAt(i);
+                continue;
+            }
+
+            if (Time.frameCount % 4 == 0) Beams[i].Draw();
+        }
+    }
+
+    public static void ClearAll()
+    {
+        foreach (var ring in Rings) ring.Destroy();
+        Rings.Clear();
+        ClearBeams();
+    }
+
+    private static Material? _discMaterial;
+
+    /// <summary>A flat opaque disc (no collider), for drawing into a camera that only sees its layer. Null on failure.</summary>
+    public static GameObject? Disc(string name, float radius, Color color)
+    {
+        try
+        {
+            var shared = Material();
+            if (shared == null) return null;
+            if (_discMaterial == null)
+            {
+                _discMaterial = new Material(shared) { name = "TaskmasterDisc", hideFlags = HideFlags.DontUnloadUnusedAsset, color = color };
+            }
+
+            var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            disc.name = name;
+            var collider = disc.GetComponent<Collider>();
+            if (collider != null) Object.Destroy(collider);
+            disc.transform.localScale = new Vector3(radius * 2f, 0.02f, radius * 2f);
+            var renderer = disc.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = _discMaterial;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            _made++;
+            return disc;
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("taskfx-disc", $"Taskmaster: a splash disc failed ({ex.GetType().Name}: {ex.Message}).");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// A copy of a game creature's model (its <c>Enemy.visualsRoot</c>): renderers and animator only, no colliders,
+    /// scripts or network parts, so it can't be hit and doesn't count as an enemy. Null if the creature isn't found.
+    /// </summary>
+    public static GameObject? Creature(EnemyType type, string name, float scale)
+    {
+        try
+        {
+            var spawner = EnemySpawner.Instance;
+            var registry = spawner == null ? null : spawner.enemyPrefabRegistry;
+            var prefab = registry == null ? null : registry.GetPrefab(type);
+            var enemy = prefab == null ? null : prefab.GetComponent<Enemy>();
+            var visuals = enemy == null ? null : enemy.visualsRoot;
+            if (visuals == null)
+            {
+                ModLog.WarnOnce("taskfx-creature-" + type, $"Taskmaster: no {type} model found; that helper is invisible.");
+                return null;
+            }
+
+            var copy = Object.Instantiate(visuals.gameObject);
+            copy.name = name;
+            foreach (var collider in copy.GetComponentsInChildren<Collider>(true)) Object.Destroy(collider);
+            foreach (var behaviour in copy.GetComponentsInChildren<MonoBehaviour>(true)) Object.Destroy(behaviour);
+            copy.transform.localScale = visuals.lossyScale * scale;
+            copy.SetActive(true);
+            _made++;
+            return copy;
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("taskfx-creature-" + type, $"Taskmaster: copying the {type} model failed ({ex.GetType().Name}: {ex.Message}); that helper is invisible.");
+            return null;
+        }
+    }
+
+    private sealed class RingFx
+    {
+        public RingFx(LineRenderer line, Vector3 center, float from, float to, float seconds, Color color, float start)
+        {
+            Line = line;
+            Center = center;
+            From = from;
+            To = to;
+            Seconds = Math.Max(0.05f, seconds);
+            Color = color;
+            Start = start;
+        }
+
+        public LineRenderer Line { get; }
+        public Vector3 Center { get; }
+        public float From { get; }
+        public float To { get; }
+        public float Seconds { get; }
+        public Color Color { get; }
+        public float Start { get; }
+
+        public void Draw(float t)
+        {
+            var eased = 1f - (1f - t) * (1f - t);
+            var radius = From + (To - From) * eased;
+            for (var i = 0; i < RingPoints; i++)
+            {
+                var a = i * Mathf.PI * 2f / RingPoints;
+                Line.SetPosition(i, Center + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius));
+            }
+
+            var c = Color;
+            c.a = Color.a * (1f - t);
+            Line.startColor = c;
+            Line.endColor = c;
+        }
+
+        public void Destroy()
+        {
+            if (Line != null) Object.Destroy(Line.gameObject);
+        }
+    }
+
+    private sealed class BeamFx
+    {
+        private readonly Vector3 _a;
+        private readonly Vector3 _b;
+        private readonly int _segments;
+        private readonly System.Random _rng = new();
+
+        public BeamFx(LineRenderer line, Vector3 a, Vector3 b, int segments)
+        {
+            Line = line;
+            _a = a;
+            _b = b;
+            _segments = segments;
+        }
+
+        public LineRenderer Line { get; }
+
+        public void Draw()
+        {
+            for (var i = 0; i <= _segments; i++)
+            {
+                var p = Vector3.Lerp(_a, _b, i / (float)_segments);
+                if (i > 0 && i < _segments)
+                    p += new Vector3((float)_rng.NextDouble() - 0.5f, ((float)_rng.NextDouble() - 0.5f) * 0.6f, (float)_rng.NextDouble() - 0.5f) * 0.55f;
+                Line.SetPosition(i, p);
+            }
+
+            var flicker = 0.75f + 0.25f * (float)_rng.NextDouble();
+            var c = Spark;
+            c.a = flicker;
+            Line.startColor = c;
+            Line.endColor = c;
+            Line.widthMultiplier = 0.16f + 0.1f * (float)_rng.NextDouble();
+        }
+
+        public void Destroy()
+        {
+            if (Line != null) Object.Destroy(Line.gameObject);
+        }
+    }
+}

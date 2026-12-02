@@ -28,6 +28,12 @@ internal static class TestHotkeys
         if (first) ModLog.Step("TestHotkeys: first Keyboard.current read");
         var keyboard = Keyboard.current;
         if (keyboard == null) return;
+        if (keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed)
+        {
+            TaskmasterKeys(keyboard);
+            return;
+        }
+
         if (!keyboard.leftCtrlKey.isPressed && !keyboard.rightCtrlKey.isPressed) return;
         if (keyboard.digit8Key.wasPressedThisFrame) Infuse();
         else if (keyboard.digit9Key.wasPressedThisFrame) SpawnPotion();
@@ -94,6 +100,19 @@ internal static class TestHotkeys
         ModLog.Info("TestHotkeys: dropped a Health Potion next to you.");
     }
 
+    /// <summary>Alt+1..Alt+0: switch one Taskmaster objective upgrade on/off for testing, and (host, no objective running) start its objective.</summary>
+    private static void TaskmasterKeys(Keyboard keyboard)
+    {
+        foreach (var upgrade in TaskmasterRules.HotkeyOrder)
+        {
+            var digit = TaskmasterRules.HotkeyDigit(upgrade);
+            var key = keyboard[(Key)((int)Key.Digit1 + (digit + 9) % 10)];
+            if (key == null || !key.wasPressedThisFrame) continue;
+            ModLog.Step($"TestHotkeys: Alt+{digit} Taskmaster {upgrade}");
+            ModLog.Info("TestHotkeys: " + Taskmaster.ToggleAndStart(upgrade));
+            return;
+        }
+    }
 
     /// <summary>Ctrl+6: every spell's base stats (from the game's spell configurations) to SpellBrigadeArcane-art/spells.txt.</summary>
     private static void DumpSpells()

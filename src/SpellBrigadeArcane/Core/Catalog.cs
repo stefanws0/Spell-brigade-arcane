@@ -162,11 +162,11 @@ public static class Catalog
         {
             MasteryLocked = true, // 0.6.0: the Collector Mastery slot is still open (Stefan, 29 Nov)
         },
-        new EnchantmentDef(ArcaneId.Taskmaster, SeventhTier, true, "Taskmaster",
-            "Side objectives <b>progress faster</b>: circles fill, bars charge and herded llamas walk faster.",
-            "Taskmaster",
-            "Every side objective gets its own helper. <i>Coming soon.</i>",
-            maxLevel, new StatGain("TaskmasterProgress", 25f, "Objective Progress", isGameStat: false)),
+        new EnchantmentDef(ArcaneId.Taskmaster, SeventhTier, false, "Taskmaster",
+            "Side objectives <b>progress faster</b>: circles fill, altars charge, sludge needs less cleaning and herded llamas walk faster. Item, statue and pillar objectives get more time instead.",
+            "Objective Upgrades",
+            "Every side objective gets its own helper: <b>crabs kick cores</b>, circles <b>pulse</b>, altars <b>lure</b> enemies, a <b>sniffer</b> finds items, the hunt target turns <b>traitor</b>, kills leave <b>statues</b>, spells <b>clean</b> sludge, pillars raise a <b>lightning fence</b> and penned llamas stay put.",
+            maxLevel, new StatGain(TaskmasterRules.ProgressStat, 25f, "Objective Progress", isGameStat: false)),
         new EnchantmentDef(ArcaneId.Minionmancer, SeventhTier, true, "Minionmancer", // locked for 0.6.0 (Stefan, 30 Nov): first release is Collector + Gamble
             "Your <b>summons and turrets</b> deal more Damage.",
             "Bloodthirst",

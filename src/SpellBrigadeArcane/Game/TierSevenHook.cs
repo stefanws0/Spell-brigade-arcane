@@ -38,6 +38,8 @@ internal static class TierSevenHook
     private static bool _installed;
     private static bool _active;
     private static bool _bloodthirst;
+    private static bool _taskmaster;
+    private static EnemyHealthContainer? _taskKill;
     private static float _minionPercent;
     private static ulong _localClientId;
     private static int _turretId;
@@ -58,8 +60,9 @@ internal static class TierSevenHook
         var identity = MissionBonuses.Identity;
         _minionPercent = MissionBonuses.MinionDamagePercent;
         _bloodthirst = MissionBonuses.BloodthirstActive;
+        _taskmaster = Taskmaster.WantsHits;
         var wanted = identity != null && _errors < MaxErrors &&
-                     (_minionPercent > 0f || _bloodthirst);
+                     (_minionPercent > 0f || _bloodthirst || _taskmaster);
         if (!wanted)
         {
             if (_active) EndMission();
@@ -128,11 +131,13 @@ internal static class TierSevenHook
     private static void Prefix(EnemyHealthContainer __instance, ref float amount, DamageInfo damageInfo)
     {
         _pendingTarget = null;
-        if (!_active || __instance == null || damageInfo == null) return;
+        _taskKill = null;
+        if (!_active || __instance == null || damageInfo == null || TaskUpgrades.OwnHit) return;
         try
         {
             var fromPlayer = damageInfo.TryCast<PlayerDamageInfo>();
             if (fromPlayer == null || fromPlayer.OwnerClientId != _localClientId) return;
+            if (_taskmaster) TaskHit(__instance, ref amount);
 
             var spellHit = damageInfo.TryCast<PlayerSpellDamageInfo>();
             var spell = spellHit != null ? spellHit.Spell : default;
@@ -164,6 +169,21 @@ internal static class TierSevenHook
     /// <summary>After every enemy TakeDamage on this PC: on a kill, Bloodthirst's stack. Never throws.</summary>
     private static void Postfix(EnemyHealthContainer __instance)
     {
+        var taskKill = _taskKill;
+        _taskKill = null;
+        if (taskKill != null && __instance != null && taskKill.Pointer == __instance.Pointer)
+        {
+            try
+            {
+                if (__instance.IsHealthZero())
+                    TaskUpgrades.OwnerKilled(__instance.GetComponentInParent<Enemy>(), __instance, __instance.transform.position);
+            }
+            catch (Exception ex)
+            {
+                Fail(ex);
+            }
+        }
+
         var target = _pendingTarget;
         _pendingTarget = null;
         if (target == null || __instance == null || target.Pointer != __instance.Pointer) return;
@@ -176,6 +196,27 @@ internal static class TierSevenHook
         catch (Exception ex)
         {
             Fail(ex);
+        }
+    }
+
+    /// <summary>Taskmaster on the owner's hit: Hunt levels scale hits on the target, Clean splashes, Petrified watches for the kill.</summary>
+    private static void TaskHit(EnemyHealthContainer health, ref float amount)
+    {
+        switch (Taskmaster.Kind)
+        {
+            case TaskUpgrade.Hunt:
+                var hunt = TaskUpgrades.HuntHealth;
+                if (hunt == null || hunt.Pointer != health.Pointer || !(Taskmaster.Factor > 1f)) return;
+                amount *= Taskmaster.Factor;
+                if (TaskUpgrades.ScaledHits++ < LoggedEvents)
+                    ModLog.Info(FormattableString.Invariant($"Taskmaster: your hit on the hunt target x{Taskmaster.Factor:0.##} ({amount:0.#})."));
+                return;
+            case TaskUpgrade.Clean:
+                TaskUpgrades.OwnerHitAt(health.transform.position);
+                return;
+            case TaskUpgrade.Petrified:
+                if (health.CurrentHealth > 0f) _taskKill = health;
+                return;
         }
     }
 

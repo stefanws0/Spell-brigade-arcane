@@ -199,7 +199,7 @@ public class SeventhTierTests
     public void ComingSoon_IsLockedEvenWhenUnlocked()
     {
         var p = new Progress(Defs);
-        var view = ButtonView.For(Catalog.Get(Defs, ArcaneId.Taskmaster), p, unlocked: true, gold: 99999, price: 10);
+        var view = ButtonView.For(Catalog.Get(Defs, ArcaneId.Minionmancer), p, unlocked: true, gold: 99999, price: 10);
         Assert.Equal(BuyResult.Locked, view.Check);
         Assert.False(view.CanBuy);
         var collector = ButtonView.For(Catalog.Get(Defs, ArcaneId.Collector), p, unlocked: true, gold: 99999, price: 10);
