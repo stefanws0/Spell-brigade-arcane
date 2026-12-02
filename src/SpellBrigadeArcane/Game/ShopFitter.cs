@@ -17,7 +17,7 @@ internal static class ShopFitter
 
     private static IntPtr _container;
     private static Vector3 _baseScale;
-    private static Vector3 _basePosition;
+    private static Vector2 _ourShift; // what we added to the container's anchoredPosition, so it can be taken off exactly
     private static int _width;
     private static int _height;
     private static float _fitAt = -1f;
@@ -66,12 +66,16 @@ internal static class ShopFitter
         {
             _container = container.Pointer;
             _baseScale = container.localScale;
-            _basePosition = container.localPosition;
+            _ourShift = Vector2.zero;
         }
 
         // Start from the game's layout every time, so fits never stack.
+        // r25: restoring a saved localPosition put back the position of the size it was saved at (the layout is
+        // anchored, so it moves with the window) and pushed the grid off the left edge; take off only our own shift
+        var rect = container.TryCast<RectTransform>();
         container.localScale = _baseScale;
-        container.localPosition = _basePosition;
+        if (rect != null) rect.anchoredPosition -= _ourShift;
+        _ourShift = Vector2.zero;
 
         var left = float.MaxValue;
         var right = float.MinValue;
@@ -90,21 +94,30 @@ internal static class ShopFitter
 
         var limit = Limit(buyer);
         if (left == float.MaxValue || limit == null) return;
-        var scale = ShopFit.Scale(left, right, limit.Value);
+        // both edges: the grid must start on screen and end left of the details text
+        var edge = Screen.width * ShopFit.ScreenMargin;
+        var (scale, newLeft) = ShopFit.Fit(left, right, limit.Value, edge);
         LastScale = scale;
-        if (scale >= 0.999f)
+        if (scale >= 0.999f && Math.Abs(newLeft - left) < 0.5f)
         {
-            ModLog.Info($"ShopFitter: {Screen.width}x{Screen.height}, grid fits (right {right:0} <= text {limit:0})");
+            ModLog.Info($"ShopFitter: {Screen.width}x{Screen.height}, grid fits ({left:0}..{right:0}, text at {limit:0})");
             return;
         }
 
         var pivot = container.position;
         container.localScale = _baseScale * scale;
-        container.position = pivot + new Vector3(
-            ShopFit.Shift(left, pivot.x, scale),
-            ShopFit.Shift((bottom + top) / 2f, pivot.y, scale),
-            0f);
-        ModLog.Info($"ShopFitter: {Screen.width}x{Screen.height}, grid {left:0}..{right:0} ran under the details text at {limit:0}; scaled to {scale:0.###}");
+        // after scaling about the pivot, move so the left edge lands on newLeft and the vertical centre stays
+        var scaledLeft = pivot.x + (left - pivot.x) * scale;
+        var world = new Vector3(newLeft - scaledLeft, ShopFit.Shift((bottom + top) / 2f, pivot.y, scale), 0f);
+        var parent = container.parent;
+        var local = parent == null ? world : parent.InverseTransformVector(world);
+        if (rect != null)
+        {
+            _ourShift = new Vector2(local.x, local.y);
+            rect.anchoredPosition += _ourShift;
+        }
+
+        ModLog.Info($"ShopFitter: {Screen.width}x{Screen.height}, grid {left:0}..{right:0} didn't fit between {edge:0} and the text at {limit:0}; scaled to {scale:0.###}, left edge {left:0} -> {newLeft:0}");
     }
 
     /// <summary>Self-test: the grid's right edge and the details text's left edge as they are on screen now (pixels).</summary>

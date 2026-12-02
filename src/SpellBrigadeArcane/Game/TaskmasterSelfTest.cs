@@ -262,6 +262,8 @@ internal static class TaskmasterSelfTest
             var prefab = spawner == null ? null : spawner.HealthPickupPrefab;
             if (Check(prefab != null, "health potion prefab found"))
             {
+                // r25: the bird was still busy with earlier pickups and never went for the test potion; start clean
+                yield return WaitFor(() => CollectorBird.State == BirdState.Idle && CollectorBird.CarriedCount == 0, 10f);
                 var fetched = CollectorBird.PotionsFetched;
                 var delivered = CollectorBird.PotionsDelivered;
                 // r22: OpenGround's spot gave no potion at all; back to r21's spot (which worked), counted for the log
@@ -299,6 +301,7 @@ internal static class TaskmasterSelfTest
             var elite = elites[0];
             var health = Health(elite);
             if (!Check(health != null, "the elite has health")) yield break;
+            yield return WaitFor(() => CollectorBird.State == BirdState.Idle && CollectorBird.CarriedCount == 0, 10f); // r25: a dive needs an idle bird
             var made = BirdMark.Made;
             var dives = CollectorBird.Dives;
             CollectorBird.DiveNow();

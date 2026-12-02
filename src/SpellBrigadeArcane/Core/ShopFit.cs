@@ -24,6 +24,23 @@ public static class ShopFit
         return Math.Max(MinScale, room / width);
     }
 
+    /// <summary>Gap kept between the screen's left edge and the grid, as a share of the screen width.</summary>
+    public const float ScreenMargin = 0.02f;
+
+    /// <summary>
+    /// Scale and new left edge so the grid sits between <paramref name="edge"/> (the screen's left edge plus a
+    /// margin) and <paramref name="limit"/> (the details text, minus a margin). A grid that already fits stays put.
+    /// </summary>
+    public static (float Scale, float Left) Fit(float left, float right, float limit, float edge)
+    {
+        var width = right - left;
+        if (width <= 0f) return (1f, left);
+        var start = Math.Max(left, edge);
+        var room = limit - start - width * Margin;
+        var scale = room >= width ? 1f : Math.Max(MinScale, room / width);
+        return (scale, start);
+    }
+
     /// <summary>How far to move something scaled by <paramref name="scale"/> around <paramref name="pivot"/> so that <paramref name="keep"/> stays put.</summary>
     public static float Shift(float keep, float pivot, float scale) => (keep - pivot) * (1f - scale);
 }
