@@ -389,7 +389,7 @@ internal static class TaskUpgrades
     private static void Pulse(Vector3 center, float reach)
     {
         Pulses++;
-        if (GameVfx.Play(GameVfx.Shockwave, center, reach, 2.5f, TaskFx.Gold, "ExplosionCleaner") == null)
+        if (GameVfx.Play(GameVfx.Shockwave, center, reach, 2.5f, TaskFx.Gold, GameVfx.ShockwaveDrops) == null)
         {
             TaskFx.Ring(center, reach * 0.3f, reach, 0.6f, TaskFx.Gold, 0.45f);
             TaskFx.Ring(center, reach * 0.15f, reach * 0.8f, 0.45f, new Color(1f, 0.95f, 0.7f, 0.8f), 0.2f);
@@ -730,8 +730,9 @@ internal static class TaskUpgrades
             Knock(enemy, new Vector3(dx, 0f, dz), TaskmasterRules.HuntPullSpeed, 0.25f);
         }
 
-        if (biting == 0) return;
-        var damage = TaskmasterRules.BiteDamage(health.MaxHealth, biting, 0.25f);
+        // bites land as distinct chomps (each one flashes the target white, so not every frame)
+        if (biting == 0 || !Cool.TryUse(12, now, TaskmasterRules.BiteInterval)) return;
+        var damage = TaskmasterRules.BiteDamage(health.MaxHealth, biting, TaskmasterRules.BiteInterval);
         damage = Math.Min(damage, health.CurrentHealth - health.MaxHealth * TaskmasterRules.BiteFloor); // the kill stays the players'
         if (!(damage > 0f)) return;
         Hurt(health, damage);
@@ -878,7 +879,7 @@ internal static class TaskUpgrades
     {
         Waves++;
         var radius = TaskmasterRules.StoneWaveRadius;
-        if (GameVfx.Play(GameVfx.Shockwave, center, radius, 2.5f, StoneGrey, "ExplosionCleaner") == null)
+        if (GameVfx.Play(GameVfx.Shockwave, center, radius, 2.5f, StoneGrey, GameVfx.ShockwaveDrops) == null)
         {
             TaskFx.Ring(center, 0.5f, radius, TaskmasterRules.StoneWaveSeconds, StoneGrey, 0.5f);
             TaskFx.Ring(center, 0.3f, radius * 0.7f, TaskmasterRules.StoneWaveSeconds * 0.8f, new Color(0.55f, 0.53f, 0.48f, 1f), 0.3f);
@@ -1041,6 +1042,14 @@ internal static class TaskUpgrades
                 : $"Taskmaster: spell splashes draw in layer {SplashLayer} ({LayerMask.LayerToName(SplashLayer)}), mask camera {maskCamera.cullingMask:X}.");
         }
 
+        // the game's own surface cleaner (what push-core explosions clean sludge with): soft, splashy edges
+        var cleaner = GameVfx.Play(GameVfx.Cleaner, new Vector3(at.x, zone.transform.position.y + 0.05f, at.z), TaskmasterRules.SplashRadius, 3f);
+        if (cleaner != null)
+        {
+            if (CleanerSplashes++ < 3) ModLog.Info($"Taskmaster: spell splash with the game's surface cleaner (layer {LayerMask.LayerToName(cleaner.layer)}).");
+            return true;
+        }
+
         if (SplashLayer < 0) return false;
         var disc = TaskFx.Disc("TaskmasterSplash", TaskmasterRules.SplashRadius, CleanColour());
         if (disc == null) return false;
@@ -1050,6 +1059,8 @@ internal static class TaskUpgrades
         Helpers.Add(disc);
         return true;
     }
+
+    private static int CleanerSplashes;
 
     private static Color? _cleanColour;
 

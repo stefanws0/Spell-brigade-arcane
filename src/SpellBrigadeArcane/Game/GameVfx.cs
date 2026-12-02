@@ -15,7 +15,10 @@ namespace SpellBrigadeArcane.Game;
 internal static class GameVfx
 {
     // names from the 12-02 effect survey (taskmaster-vfx-r14.txt)
-    public const string Shockwave = "PushObjectivePushable_Explosion";           // ground flash + shockwave ring + shrapnel
+    public const string Shockwave = "PushObjectivePushable_Explosion";           // shockwave ring (flash, shrapnel and cleaner dropped)
+
+    /// <summary>Parts of the explosion that blow out when scaled up (r15: white stretched shards) or clean sludge.</summary>
+    public static readonly string[] ShockwaveDrops = { "ExplosionCleaner", "Ps_Flash", "Ps_Shrapnel" };
     public const string Burst = "PushObjectivePushable/PS_Performed";             // radial burst (core kicked)
     public const string WindUp = "PushObjectivePushable/PS_WindUp";               // smoke ring pulling in
     public const string MagicCircle = "MagicCircle_ApplyDamage";                  // rune circle with edge, wall and sparks
@@ -23,6 +26,7 @@ internal static class GameVfx
     public const string LightningHit = "PetrifiedEnemy_Fleshcrab/LightingStrikeVisualizer/Lightning_hit";
     public const string StoneDust = "PS_Destroy_Statue_FleshCrab/Ps_Swirl/Ps_Smoke";
     public const string StoneBurst = "PS_Destroy_Statue_FleshCrab";
+    public const string Cleaner = "PushObjectivePushable_Explosion/ExplosionCleaner"; // cleans the Clean objective's sludge
 
     private static readonly Dictionary<string, GameObject> Roots = new();
     private static float _indexedAt = -100f;
@@ -299,7 +303,9 @@ internal static class GameVfx
         copy.transform.SetParent(null, false);
         line.useWorldSpace = true;
         line.positionCount = 2;
-        line.widthMultiplier = width;
+        line.widthMultiplier = 1f;
+        line.startWidth = width; // r15: the prefab's own width curve drew a hairline
+        line.endWidth = width;
         copy.SetActive(true);
         return line;
     }

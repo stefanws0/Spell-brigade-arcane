@@ -679,10 +679,14 @@ internal static class TaskmasterSelfTest
             if (OrderSpare.Wrongs > wrongs && OrderSpare.Forgiven == forgiven)
             {
                 // the wrong press is playing out; the spare puts the order back shortly
+                var middle = Vector3.zero;
+                foreach (var p in pillars) if (p != null) middle += p.transform.position;
+                middle /= pillars.Count;
+                var span = 0f;
+                foreach (var p in pillars) if (p != null) span = Math.Max(span, Vector3.Distance(p.transform.position, middle));
+                CloseUp(middle, span + 4f); // every pillar in view: the lit ones come back with a gold burst
                 yield return WaitFor(() => OrderSpare.Forgiven > forgiven, TaskmasterRules.SpareRestoreDelay + 3f);
-                yield return 0.15f;
-                CloseUp(pillars[pick].transform.position, 9f);
-                yield return 0.1f;
+                yield return 0.25f;
                 Capture("order-spare");
                 yield return 0.3f;
                 var (seqAfter, _) = OrderNext(order);

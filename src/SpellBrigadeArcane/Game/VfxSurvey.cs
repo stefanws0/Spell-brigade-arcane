@@ -89,7 +89,7 @@ internal static class VfxSurvey
     private static string Mat(Material? m)
     {
         if (m == null) return "[no material]";
-        var tex = m.mainTexture == null ? "-" : m.mainTexture.name;
+        var tex = !m.HasProperty("_MainTex") || m.mainTexture == null ? "-" : m.mainTexture.name;
         return $"[{m.name} / {(m.shader == null ? "-" : m.shader.name)} / tex {tex}]";
     }
 }

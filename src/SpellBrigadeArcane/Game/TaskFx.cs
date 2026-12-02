@@ -92,7 +92,7 @@ internal static class TaskFx
         try
         {
             var segments = Math.Clamp((int)(Vector3.Distance(a, b) / 0.8f), 4, 40);
-            var game = GameVfx.LightningLine(null, 1f);
+            var game = GameVfx.LightningLine(null, 1.2f);
             if (game != null) segments = 1; // the game's lightning texture crackles by itself
             var line = game ?? Line("TaskmasterFence", segments + 1, 0.22f, Spark, false);
             if (line == null) return;
@@ -115,7 +115,7 @@ internal static class TaskFx
     {
         try
         {
-            var line = GameVfx.LightningLine(color, 0.7f) ?? Line("TaskmasterTether", 2, 0.18f, color, false);
+            var line = GameVfx.LightningLine(color, 0.8f) ?? Line("TaskmasterTether", 2, 0.18f, color, false);
             if (line == null) return;
             Tethers.Add((line, target, anchor + Vector3.up * 0.6f, Time.time, Math.Max(0.1f, seconds), color));
         }

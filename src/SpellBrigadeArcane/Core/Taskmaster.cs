@@ -192,6 +192,9 @@ public static class TaskmasterRules
     public const float ShySpeed = 6f;
     public const float ShyStopDistance = 1.5f;
 
+    /// <summary>Hunt bites land this often (s); each is a visible chomp with the game's hit flash.</summary>
+    public const float BiteInterval = 0.8f;
+
     // --- Herding pen (ported from the Llama Pen mod) ------------------------------------------------------------------
 
     /// <summary>A llama still walking this long after its decharm is stopped (its pen spot was probably unreachable).</summary>
