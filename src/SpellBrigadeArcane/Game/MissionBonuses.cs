@@ -79,6 +79,14 @@ internal static class MissionBonuses
     /// <summary>Gamble's Mastery (Loaded Dice: better odds) is owned this mission.</summary>
     public static bool LoadedDiceActive { get; private set; }
 
+    /// <summary>What a co-op host has to know about this mission's levels to make them count (see <see cref="CoopSync"/>).</summary>
+    public static CoopBonuses ForCoop() => new(
+        LongShotActive && ModConfig.LongShot.Value,
+        MinionDamagePercent,
+        TaskmasterMasteryActive,
+        TaskmasterProgressPercent,
+        _spellBonuses.Select(b => new CoopSpellBonus(b.Stat, b.Amount, b.IsPercent)).ToList());
+
     public static void Tick(float now)
     {
         if (now < _next) return;

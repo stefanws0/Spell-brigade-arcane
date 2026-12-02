@@ -22,6 +22,7 @@ internal static class LongShotHook
     private static bool _installTried;
     private static bool _installed;
     private static bool _active;
+    private static bool _localActive;
     private static ulong _localClientId;
     private static Vector3 _wizard;
     private static int _errors;
@@ -29,13 +30,18 @@ internal static class LongShotHook
     private static bool _sawCall;
     private static bool _sawPlayerHit;
     private static bool _sawLocalHit;
+    private static bool _sawRemoteHit;
 
     /// <summary>Every frame: decides whether Long Shot applies right now and caches what the prefix needs.</summary>
     public static void Update()
     {
         var identity = MissionBonuses.Identity;
-        var wanted = identity != null && MissionBonuses.LongShotActive && ModConfig.LongShot.Value && _errors < MaxErrors;
-        if (!wanted)
+        var allowed = ModConfig.LongShot.Value && _errors < MaxErrors;
+        var wanted = identity != null && MissionBonuses.LongShotActive && allowed;
+        // co-op host: a joined player's Long Shot counts on this PC's copy of their hits (CoopSync)
+        var remote = allowed && CoopSync.AnyLongShot;
+        _localActive = false;
+        if (!wanted && !remote)
         {
             if (_hits > 0) ModLog.Info($"LongShot: {_hits} hit(s) scaled this mission.");
             _active = false;
@@ -45,21 +51,27 @@ internal static class LongShotHook
 
         if (!_installTried) Install();
         if (!_installed) return;
-        ModLog.StepOnce("longshot-body", "LongShot: first read of the wizard's body and client id");
-        var body = identity!.currentGameplayPlayer;
-        if (body == null)
+        if (wanted)
         {
-            _active = false; // down or between bodies: no wizard position
-            return;
+            ModLog.StepOnce("longshot-body", "LongShot: first read of the wizard's body and client id");
+            var body = identity!.currentGameplayPlayer;
+            if (body != null) // else down or between bodies: no wizard position
+            {
+                _wizard = body.transform.position;
+                _localClientId = identity.OwnerClientId;
+                _localActive = true;
+            }
         }
 
-        _wizard = body.transform.position;
-        _localClientId = identity.OwnerClientId;
-        _active = true;
+        _active = _localActive || remote;
     }
 
     /// <summary>Stops scaling until the next good <see cref="Update"/> (called when Update itself failed).</summary>
-    public static void Pause() => _active = false;
+    public static void Pause()
+    {
+        _active = false;
+        _localActive = false;
+    }
 
     /// <summary>Installs the prefix once, behind the patch guard.</summary>
     private static void Install()
@@ -117,14 +129,30 @@ internal static class LongShotHook
                 ModLog.Step($"LongShot: first player hit, owner {owner}, local {_localClientId}");
             }
 
-            if (owner != _localClientId || __instance == null) return;
+            if (__instance == null) return;
+            Vector3 from;
+            if (_localActive && owner == _localClientId)
+            {
+                from = _wizard;
+            }
+            else
+            {
+                // a joined player's hit, on the host: their Long Shot, from their wizard
+                if (!CoopSync.TryGet(owner, out var theirs) || !theirs.LongShot || !CoopSync.TryPosition(owner, out from)) return;
+                if (!_sawRemoteHit)
+                {
+                    _sawRemoteHit = true;
+                    ModLog.Info($"LongShot: first hit of joined player {owner} scaled on the host.");
+                }
+            }
+
             if (!_sawLocalHit)
             {
                 _sawLocalHit = true;
-                ModLog.Step("LongShot: first local hit, reading the enemy's position");
+                ModLog.Step("LongShot: first hit to scale, reading the enemy's position");
             }
 
-            var distance = Vector3.Distance(_wizard, __instance.transform.position);
+            var distance = Vector3.Distance(from, __instance.transform.position);
             var scaled = LongShot.Apply(amount, distance);
             if (scaled.Equals(amount)) return;
             if (_hits < LoggedHits)

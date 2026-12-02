@@ -10,9 +10,10 @@ using UnityEngine;
 /// upgrade (spec "Taskmaster: objective upgrades", 29 Nov). Each frame it finds the running objective through the game's
 /// <c>ObjectiveDirector</c> and hands it to that objective's upgrade (TaskUpgrades.cs).
 ///
-/// Co-op: the objectives' logic and the enemies run on the host, so the upgrades run on the host's PC, for the host's
-/// own Taskmaster (owner-only: only the owner's hits paint, petrify and get scaled). A co-op client with Taskmaster gets
-/// only the treasure sniffer (it's a guide on their own screen); everything else is logged once and left alone.
+/// Co-op: the objectives' logic and the enemies run on the host, so the upgrades run on the host's PC, for every
+/// player who has Taskmaster: the host's own, and a joined player's, who tells the host through <see cref="CoopSync"/>
+/// (their hits paint, petrify and get scaled like the owner's; "owner nearby" checks use their wizard). The upgrades'
+/// extra visuals are drawn on the host's PC only; on their own PC a joined player gets the treasure sniffer.
 /// </summary>
 internal static class Taskmaster
 {
@@ -43,11 +44,21 @@ internal static class Taskmaster
     public static bool IsHost { get; private set; }
 
     /// <summary>Objective progress bonus from the levels, in percent.</summary>
-    public static float ProgressPercent => ProgressOverride ?? MissionBonuses.TaskmasterProgressPercent;
+    public static float ProgressPercent => ProgressOverride ?? Math.Max(MissionBonuses.TaskmasterProgressPercent, CoopSync.MaxTaskmasterPercent);
 
     public static float Factor => TaskmasterRules.Factor(ProgressPercent);
 
-    public static bool Mastery => MissionBonuses.TaskmasterMasteryActive;
+    /// <summary>The Mastery is owned by this PC's wizard or, on a co-op host, by any joined player (CoopSync): objectives run on the host, so the host runs the upgrades for whoever has them.</summary>
+    public static bool Mastery => MissionBonuses.TaskmasterMasteryActive || CoopSync.AnyTaskmasterMastery;
+
+    /// <summary>This PC's wizard has Taskmaster itself (levels, Mastery or a test switch).</summary>
+    public static bool LocalHasIt => ProgressOverride != null || MissionBonuses.TaskmasterProgressPercent > 0f || MissionBonuses.TaskmasterMasteryActive || Switches.Any;
+
+    /// <summary>
+    /// Where the Taskmaster's owner stands, for upgrades that need the owner nearby: this PC's wizard when it has
+    /// Taskmaster, else (co-op host) the first joined player who has it.
+    /// </summary>
+    public static Vector3? OwnerPosition() => LocalHasIt ? PlayerPosition() : CoopSync.TaskmasterOwnerPosition() ?? PlayerPosition();
 
     /// <summary>This upgrade runs now (Mastery, or its test switch).</summary>
     public static bool On(TaskUpgrade upgrade) => !AllOff && Switches.IsOn(upgrade, Mastery);

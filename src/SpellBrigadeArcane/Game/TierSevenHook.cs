@@ -61,7 +61,7 @@ internal static class TierSevenHook
         _bloodthirst = MissionBonuses.BloodthirstActive;
         _taskmaster = Taskmaster.WantsHits;
         var wanted = identity != null && _errors < MaxErrors &&
-                     (_minionPercent > 0f || _bloodthirst || _taskmaster || BirdMark.Any);
+                     (_minionPercent > 0f || _bloodthirst || _taskmaster || BirdMark.Any || CoopSync.AnyMinion);
         if (!wanted)
         {
             if (_active) EndMission();
@@ -134,7 +134,12 @@ internal static class TierSevenHook
         try
         {
             var fromPlayer = damageInfo.TryCast<PlayerDamageInfo>();
-            if (fromPlayer == null || fromPlayer.OwnerClientId != _localClientId) return;
+            if (fromPlayer == null) return;
+            if (fromPlayer.OwnerClientId != _localClientId)
+            {
+                RemoteHit(__instance, fromPlayer.OwnerClientId, damageInfo, ref amount);
+                return;
+            }
             if (!hitIsCritical && BirdMark.Any && BirdMark.IsMarked(__instance))
             {
                 // Collector Mastery: a marked enemy takes a sure crit (the game rolls crits before TakeDamage, so a
@@ -175,6 +180,28 @@ internal static class TierSevenHook
             Fail(ex);
         }
     }
+
+    /// <summary>
+    /// Co-op host: a joined player's hit (CoopSync). Their Taskmaster counts like the owner's (Hunt levels, Clean
+    /// splashes) and their Minionmancer levels scale their Summon and Turret hits. Bloodthirst stacks and Magpie
+    /// marks stay on their own PC for now.
+    /// </summary>
+    private static void RemoteHit(EnemyHealthContainer health, ulong owner, DamageInfo damageInfo, ref float amount)
+    {
+        if (!CoopSync.TryGet(owner, out var theirs)) return;
+        if (_taskmaster && theirs.HasTaskmaster) TaskHit(health, ref amount);
+        if (!(theirs.MinionPercent > 0f)) return;
+        var spellHit = damageInfo.TryCast<PlayerSpellDamageInfo>();
+        if (spellHit == null) return;
+        var spell = spellHit.Spell;
+        if (spell != SpellType.Summon && spell != SpellType.Turret) return;
+        var before = amount;
+        amount = TierSeven.ScaleHit(amount, true, theirs.MinionPercent, 0);
+        if (!amount.Equals(before) && _remoteHits++ < LoggedEvents)
+            ModLog.Info(FormattableString.Invariant($"TierSeven: joined player {owner}'s {spell} hit: {before:0.#} -> {amount:0.#}."));
+    }
+
+    private static int _remoteHits;
 
     /// <summary>After every enemy TakeDamage on this PC: on a kill, Bloodthirst's stack. Never throws.</summary>
     private static void Postfix(EnemyHealthContainer __instance)
