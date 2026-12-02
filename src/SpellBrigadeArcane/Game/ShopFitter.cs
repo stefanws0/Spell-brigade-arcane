@@ -99,6 +99,25 @@ internal static class ShopFitter
         ModLog.Info($"ShopFitter: {Screen.width}x{Screen.height}, grid {left:0}..{right:0} ran under the details text at {limit:0}; scaled to {scale:0.###}");
     }
 
+    /// <summary>Self-test: the grid's right edge and the details text's left edge as they are on screen now (pixels).</summary>
+    public static (float Right, float Limit)? Probe(UpgradeBuyerUI buyer)
+    {
+        var tiers = buyer.tiers;
+        if (tiers == null || tiers.Count == 0) return null;
+        var container = tiers[0].transform.parent;
+        var right = float.MinValue;
+        for (var i = 0; i < container.childCount; i++)
+        {
+            var child = container.GetChild(i).TryCast<RectTransform>();
+            if (child == null || !child.gameObject.activeSelf) continue;
+            child.GetWorldCorners(Corners);
+            right = Math.Max(right, Corners[2].x);
+        }
+
+        var limit = Limit(buyer);
+        return right == float.MinValue || limit == null ? null : (right, limit.Value);
+    }
+
     /// <summary>The left edge of the details text (name, description, Refund All), in world space.</summary>
     private static float? Limit(UpgradeBuyerUI buyer)
     {

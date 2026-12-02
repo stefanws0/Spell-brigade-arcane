@@ -38,6 +38,10 @@ internal static class TaskmasterSelfTest
             Step("Collector Mastery: magpie and dive", 980, CollectorMastery);
             Step("game effects in use", 984, Survey);
             Step("cleanup", 985, Cleanup);
+            // Test Kit 0.3.26+: on the main menu, before the run (older kits don't have it)
+            var lobby = _api!.GetMethod("AddLobbyStep");
+            if (lobby != null) lobby.Invoke(null, new object[] { Mod, "Enchantments grid fits at several resolutions", 100, (Func<IEnumerator>)GridFit });
+            else ModLog.Info("TaskmasterSelfTest: this Test Kit has no lobby steps; the grid-fit check is skipped.");
             ModLog.Info("TaskmasterSelfTest: steps registered with the Test Kit.");
         }
         catch (Exception ex)
@@ -325,6 +329,52 @@ internal static class TaskmasterSelfTest
             MissionBonuses.ForceCollectorMastery = false;
             CloseUpOff();
         }
+    }
+
+    private static readonly (int W, int H)[] FitSizes = { (1280, 1024), (1440, 900), (1600, 900), (1920, 1080) };
+
+    /// <summary>0.7.1: Stefan's 7th column ran under the details text on a smaller screen. Opens the Enchantments screen at several window sizes and checks the grid ends left of the text.</summary>
+    private static IEnumerator GridFit()
+    {
+        UpgradeBuyerUI? buyer = null;
+        yield return WaitFor(() => (buyer = ArcaneShop.FindReadyBuyer()) != null && ArcaneColumn.IsBuilt(buyer), 15f);
+        if (buyer == null || !ArcaneColumn.IsBuilt(buyer))
+        {
+            Mark("grid fit: no Enchantments screen on the main menu (or our columns aren't built); skipped");
+            yield break;
+        }
+
+        var startW = Screen.width;
+        var startH = Screen.height;
+        var startMode = Screen.fullScreenMode;
+        Mark($"grid fit: start {startW}x{startH} {startMode}, Enchantments active in hierarchy: {buyer.gameObject.activeInHierarchy}");
+        buyer.Open();
+        yield return 1.5f;
+        foreach (var (w, h) in FitSizes)
+        {
+            Screen.SetResolution(w, h, FullScreenMode.Windowed);
+            yield return 1.5f; // the fitter refits 0.4 s after the size changes, on its 0.25 s tick
+            var probe = ShopFitter.Probe(buyer);
+            Capture($"grid-fit-{w}x{h}");
+            Check(probe != null && probe.Value.Right <= probe.Value.Limit + 1f,
+                probe == null
+                    ? $"grid fit at {w}x{h}: could not measure"
+                    : F($"grid fit at {w}x{h} (screen {Screen.width}x{Screen.height}): grid ends at {probe.Value.Right:0}, details text starts at {probe.Value.Limit:0}, scale {ShopFitter.LastScale:0.###}"));
+        }
+
+        Screen.SetResolution(startW, startH, startMode);
+        yield return 1f;
+        try
+        {
+            buyer.Close();
+        }
+        catch (Exception ex)
+        {
+            Mark($"grid fit: closing the screen failed ({ex.GetType().Name}: {ex.Message})");
+        }
+
+        yield return 1f;
+        Mark($"grid fit: restored {Screen.width}x{Screen.height} {Screen.fullScreenMode}");
     }
 
     /// <summary>A spot on open, walkable ground about this far from a point (tries eight directions), for spawns the camera can see.</summary>

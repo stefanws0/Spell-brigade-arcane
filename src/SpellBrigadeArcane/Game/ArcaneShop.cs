@@ -136,7 +136,7 @@ internal static class ArcaneShop
         }
     }
 
-    private static UpgradeBuyerUI? FindReadyBuyer()
+    internal static UpgradeBuyerUI? FindReadyBuyer()
     {
         foreach (var obj in Object.FindObjectsOfType(Il2CppType.Of<UpgradeBuyerUI>(), true))
         {
