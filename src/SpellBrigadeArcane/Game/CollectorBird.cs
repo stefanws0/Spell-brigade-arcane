@@ -74,6 +74,7 @@ internal static class CollectorBird
     public static int PotionsFetched, PotionsDelivered, Dives;
     public static BirdState? State => _brain?.State;
     public static Vector3? BirdAt => _bird == null ? null : _bird.transform.position;
+    public static Transform? BirdTransform => _bird == null ? null : _bird.transform;
 
     /// <summary>Self-test: the next dive may start now.</summary>
     public static void DiveNow() => _nextDive = 0f;

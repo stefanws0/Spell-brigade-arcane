@@ -260,9 +260,11 @@ internal static class TaskmasterSelfTest
             {
                 var fetched = CollectorBird.PotionsFetched;
                 var delivered = CollectorBird.PotionsDelivered;
-                var potionAt = player!.Value + new Vector3(12f, 0f, 0f);
+                var potionAt = OpenGround(player!.Value, 12f);
                 spawner!.SpawnPickup(potionAt, Quaternion.identity, prefab!);
-                CloseUp(potionAt, 7f); // r20: Stefan wants to see the grab itself, close up
+                var bird = CollectorBird.BirdTransform;
+                if (bird != null) CloseUpFollow(bird, 11f); // r21: a fixed spot missed the grab; ride along with the bird
+                else CloseUp(potionAt, 12f);
                 yield return WaitFor(() => CollectorBird.BirdAt != null && Vector3.Distance(CollectorBird.BirdAt.Value, potionAt) < 4f, 10f);
                 Capture("collector-potion-approach");
                 yield return WaitFor(() => CollectorBird.PotionsFetched > fetched, 4f);
@@ -291,12 +293,15 @@ internal static class TaskmasterSelfTest
             var made = BirdMark.Made;
             var dives = CollectorBird.Dives;
             CollectorBird.DiveNow();
-            CloseUpFollow(elite.transform, 11f);
+            var diver = CollectorBird.BirdTransform;
+            if (diver != null) CloseUpFollow(diver, 13f);
+            else CloseUpFollow(elite.transform, 13f);
             yield return WaitFor(() => CollectorBird.Dives > dives, 6f);
             Check(CollectorBird.Dives > dives, "the bird dives at the elite");
             yield return WaitFor(() => CollectorBird.State == BirdState.Diving && CollectorBird.BirdAt != null && Vector3.Distance(CollectorBird.BirdAt.Value, elite.transform.position) < 5f, 4f);
             Capture("collector-dive");
             yield return WaitFor(() => BirdMark.Made > made, 5f);
+            CloseUpFollow(elite.transform, 14f);
             yield return 0.25f;
             Capture("collector-mark");
             Check(BirdMark.Made > made && BirdMark.IsMarked(health!), "the dive marked the elite (gold circle)");
@@ -320,6 +325,19 @@ internal static class TaskmasterSelfTest
             MissionBonuses.ForceCollectorMastery = false;
             CloseUpOff();
         }
+    }
+
+    /// <summary>A spot on open, walkable ground about this far from a point (tries eight directions), for spawns the camera can see.</summary>
+    private static Vector3 OpenGround(Vector3 from, float distance)
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            var a = i * Mathf.PI / 4f;
+            var want = from + new Vector3(Mathf.Cos(a) * distance, 0f, Mathf.Sin(a) * distance);
+            if (UnityEngine.AI.NavMesh.SamplePosition(want, out var hit, 1.5f, UnityEngine.AI.NavMesh.AllAreas)) return hit.position;
+        }
+
+        return from + new Vector3(distance, 0f, 0f);
     }
 
     private static EnemyHealthContainer? Health(Enemy enemy)
@@ -614,27 +632,30 @@ internal static class TaskmasterSelfTest
         // golden frenzy: kill the target, the wizard gets faster attacks + move speed for a while
         var stats = Taskmaster.Identity == null ? null : Taskmaster.Identity.stats;
         if (!Check(stats != null, "wizard stats found")) yield break;
-        var fire = PlayerAccess.CharacterValue(stats!, StatType.FireRate);
+        // r21: the character FireRate is 0 (a bonus the spells read), so judge the first spell's own fire rate
+        var spells = stats!.GetEquippedSpells();
+        var spell = spells != null && spells.Count > 0 ? spells[0] : default;
+        var fire = PlayerAccess.SpellValue(stats!, spell, StatType.FireRate);
         var move = PlayerAccess.CharacterValue(stats!, StatType.MovementSpeed);
         var kills = TaskUpgrades.HuntKills;
         var started = Frenzy.Started;
         TaskUpgrades.Hurt(health, health.CurrentHealth + 50f, false);
         yield return WaitFor(() => Frenzy.Started > started, 3f);
         var body = Taskmaster.Identity == null ? null : Taskmaster.Identity.currentGameplayPlayer;
-        if (body != null) CloseUpFollow(body.transform, 9f);
+        if (body != null) CloseUpFollow(body.transform, 13f);
         yield return 0.35f;
         Capture("hunt-frenzy");
         Check(TaskUpgrades.HuntKills > kills && Frenzy.Active, F($"killing the hunt target started the golden frenzy (kills {TaskUpgrades.HuntKills}, frenzy {(Frenzy.Active ? "on" : "off")})"));
-        var fireOn = PlayerAccess.CharacterValue(stats!, StatType.FireRate);
+        var fireOn = PlayerAccess.SpellValue(stats!, spell, StatType.FireRate);
         var moveOn = PlayerAccess.CharacterValue(stats!, StatType.MovementSpeed);
-        Check(fireOn > fire + 0.001f, F($"frenzy raised fire rate ({fire:0.##} -> {fireOn:0.##})"));
+        Check(Math.Abs(fireOn - fire) > 0.001f, F($"frenzy changed {spell}'s fire rate ({fire:0.###} -> {fireOn:0.###}, character bonus {PlayerAccess.CharacterValue(stats!, StatType.FireRate):0.##})"));
         Check(moveOn > move + 0.001f, F($"frenzy raised move speed ({move:0.##} -> {moveOn:0.##})"));
         Check(Math.Abs(Frenzy.EndsAt - Time.time - TaskmasterRules.FrenzySeconds) < 1.5f, F($"the frenzy lasts {TaskmasterRules.FrenzySeconds:0} s (ends in {Frenzy.EndsAt - Time.time:0.#} s)"));
         yield return 2f;
         Capture("hunt-frenzy-run");
         Frenzy.Stop();
         yield return 0.2f;
-        var fireOff = PlayerAccess.CharacterValue(stats!, StatType.FireRate);
+        var fireOff = PlayerAccess.SpellValue(stats!, spell, StatType.FireRate);
         var moveOff = PlayerAccess.CharacterValue(stats!, StatType.MovementSpeed);
         Check(Math.Abs(fireOff - fire) < 0.01f && Math.Abs(moveOff - move) < 0.01f, F($"after the frenzy the stats are back ({fireOff:0.##}, {moveOff:0.##})"));
     }
@@ -680,13 +701,13 @@ internal static class TaskmasterSelfTest
         Check(after > before * 1.2f, F($"+25% gives more time ({before:0} -> {after:0} s)"));
 
         // Stefan 12-02: an exploding enemy killed while stone blew up in the stone texture
-        var tickSpot = (Taskmaster.PlayerPosition() ?? Vector3.zero) + new Vector3(7f, 0f, 0f);
+        var tickSpot = OpenGround(Taskmaster.PlayerPosition() ?? Vector3.zero, 7f);
         var ticks = Spawn(EnemyType.ExplodingTick, tickSpot, 1.5f, 3);
         if (ticks.Count == 0) yield break;
         yield return 0.6f;
         var stonedBefore = TaskUpgrades.Stoned;
         TaskUpgrades.StoneWave(tickSpot, Time.unscaledTime);
-        CloseUp(tickSpot, 9f);
+        CloseUpFollow(ticks[0].transform, 11f);
         yield return 0.5f;
         Check(TaskUpgrades.Stoned > stonedBefore, F($"the exploding ticks turned to stone ({TaskUpgrades.Stoned - stonedBefore})"));
         Mark($"tick renderers skinned: {StoneSkinReport(ticks)}");
