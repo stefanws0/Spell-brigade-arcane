@@ -543,6 +543,8 @@ internal static class TaskmasterSelfTest
         var before = radius + 4f;
         var kicks = TaskUpgrades.Kicks;
         CloseUp(spot, 9f); // r18: the zone-wide shot made the kick burst a speck
+        yield return 0.25f;
+        Capture("push-runup"); // 0.7.1: the crab should be on its way, the core still where it was
         yield return WaitFor(() => TaskUpgrades.Kicks > kicks, 3f);
         yield return 0.12f;
         Capture("push-kick");

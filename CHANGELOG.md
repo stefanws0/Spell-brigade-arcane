@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased: co-op step 1 (not yet tested with two players)
+## 0.7.1
 
-- Why: the game runs every player's spells on every PC and only the host's copy really damages enemies; objectives run on the host. So a joined player's Long Shot, Minionmancer, Speed/Range levels and Taskmaster did nothing real.
+- Enchantments screen: on smaller or narrower screens the seventh column no longer runs under the details text. The grid shrinks just enough to fit, and refits when the window size changes.
+- Crab goalkeepers: the kick now lands when the crab reaches the core (it used to fly off before the crab got there). The crabs scuttle out in little hops, crouch and lunge into the kick, scuttle back, and shuffle sideways while they wait. The gold kick burst is smaller and sits between crab and core.
+- Co-op step 1 (not yet tested with two players). Why: the game runs every player's spells on every PC and only the host's copy really damages enemies; objectives run on the host. So a joined player's Long Shot, Minionmancer, Speed/Range levels and Taskmaster did nothing real.
 - CoopSync (one Netcode named message "SpellBrigadeArcane.Run", client to host): a joined player tells the host this mission's Long Shot, Minionmancer %, per-spell Speed/Range and Taskmaster (levels and Mastery). A host without the mod never sees it.
 - On the host: Long Shot scales that player's hits from their own wizard's position; Minionmancer levels scale their Summon and Turret hits; their Speed and Range go on the host's copy of their spells.
 - Taskmaster for a friend's pick (Stefan, 2 Dec): the host runs the objective upgrades when ANY player has the Mastery, uses the highest level bonus, counts that player's hits (Hunt levels, Clean paint) like the owner's, and "owner nearby" checks (Capture, Collect) use their wizard when the host has no Taskmaster. The upgrades' extra visuals are still drawn on the host's PC only.

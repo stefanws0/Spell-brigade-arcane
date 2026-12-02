@@ -60,6 +60,7 @@ internal static class TaskUpgrades
         foreach (var helper in Helpers) if (helper != null) Object.Destroy(helper);
         Helpers.Clear();
         Guards.Clear();
+        GuardSizes.Clear();
         Biters.Clear();
         Luring.Clear();
         OrderStates.Clear();
@@ -219,6 +220,10 @@ internal static class TaskUpgrades
         public Vector3 From;
         public Vector3 To;
         public float Start = -100f;
+
+        // 0.7.1: the kick lands when the crab reaches the core, not when it sets off (the core used to fly off first)
+        public PushObjectivePushable? Core;
+        public bool Kicked = true;
     }
 
     private static readonly List<Guard> Guards = new();
@@ -254,31 +259,51 @@ internal static class TaskUpgrades
             var (dx, dz) = TaskmasterRules.Direction(c.x, c.z, zone.x, zone.z);
             if (dx == 0f && dz == 0f) continue;
 
-            // the guard dashes to the far side of the core and kicks it in
+            // the guard dashes to the far side of the core; the kick itself lands on arrival (MoveGuards)
             guard.From = guard.Model == null ? guard.Post : guard.Model.transform.position;
-            guard.To = new Vector3(c.x - dx * 1.4f, zone.y, c.z - dz * 1.4f);
+            guard.To = new Vector3(c.x - dx * TaskmasterRules.KickStandOff, zone.y, c.z - dz * TaskmasterRules.KickStandOff);
             guard.Start = now;
-            core.AddForce(new Vector3(dx, 0f, dz) * (core.pushForce * TaskmasterRules.KickForceFactor));
-            try
-            {
-                var body = Taskmaster.Identity?.currentGameplayPlayer;
-                var pusher = body == null ? null : body.GetComponent<GameplayPlayer>();
-                if (pusher != null) core.SetLastPusherId(pusher); // needed: without it the kick barely moves the core
-                core.PlayPushFeedbackRpc();
-            }
-            catch (Exception ex)
-            {
-                ModLog.WarnOnce("tm-kick-feedback", $"Taskmaster: the kick's feedback failed ({ex.GetType().Name}: {ex.Message}).");
-            }
-
-            // r18 review: the small shockwave alone didn't read; a bright ring plus the core's own push burst
-            if (GameVfx.Play(GameVfx.Shockwave, c, 4f, 1.5f, TaskFx.Gold, true, GameVfx.ShockwaveDrops) == null) TaskFx.Ring(c, 0.4f, 2f, 0.4f, TaskFx.Gold, 0.15f);
-            GameVfx.Play(GameVfx.Burst, c + Vector3.up * 0.4f, 2.5f, 1.5f, TaskFx.Gold, true);
-            Kicks++;
-            if (Kicks <= 3) ModLog.Info(FormattableString.Invariant($"Taskmaster: a crab goalkeeper kicked core {id} into the zone ({fromCenter:0.#} from its centre)."));
+            guard.Core = core;
+            guard.Kicked = false;
+            if (guard.Model == null) Kick(guard, zone, now); // invisible helper: no run-up to wait for
         }
 
         MoveGuards(zone, now);
+    }
+
+    /// <summary>The kick itself: the core flies zone-wards from where it is now, with the game's push feedback and a gold burst.</summary>
+    private static void Kick(Guard guard, Vector3 zone, float now)
+    {
+        guard.Kicked = true;
+        var core = guard.Core;
+        guard.Core = null;
+        if (core == null || core.isDespawning || core.isInZone) return;
+        var c = core.transform.position;
+        var (dx, dz) = TaskmasterRules.Direction(c.x, c.z, zone.x, zone.z);
+        if (dx == 0f && dz == 0f) return;
+        core.AddForce(new Vector3(dx, 0f, dz) * (core.pushForce * TaskmasterRules.KickForceFactor));
+        try
+        {
+            var body = Taskmaster.Identity?.currentGameplayPlayer;
+            var pusher = body == null ? null : body.GetComponent<GameplayPlayer>();
+            if (pusher != null) core.SetLastPusherId(pusher); // needed: without it the kick barely moves the core
+            core.PlayPushFeedbackRpc();
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("tm-kick-feedback", $"Taskmaster: the kick's feedback failed ({ex.GetType().Name}: {ex.Message}).");
+        }
+
+        // the burst sits where crab and core meet, small enough not to hide either
+        var hit = Vector3.Lerp(guard.To, c, 0.5f);
+        if (GameVfx.Play(GameVfx.Shockwave, hit, 2.5f, 1f, TaskFx.Gold, true, GameVfx.ShockwaveDrops) == null) TaskFx.Ring(hit, 0.3f, 1.5f, 0.35f, TaskFx.Gold, 0.12f);
+        GameVfx.Play(GameVfx.Burst, hit + Vector3.up * 0.4f, 1.6f, 1f, TaskFx.Gold, true);
+        Kicks++;
+        if (Kicks <= 3)
+        {
+            var fromCenter = TaskmasterRules.Distance(c.x, c.z, zone.x, zone.z);
+            ModLog.Info(FormattableString.Invariant($"Taskmaster: a crab goalkeeper kicked core {core.GetInstanceID()} into the zone ({fromCenter:0.#} from its centre)."));
+        }
     }
 
     /// <summary>Crab goalkeepers evenly around the zone's edge, facing out.</summary>
@@ -314,7 +339,10 @@ internal static class TaskUpgrades
         return best;
     }
 
-    /// <summary>Guards dash out to their core, kick, and walk back to their post; idle ones face out and bob.</summary>
+    /// <summary>
+    /// Guards scuttle out to their core in a low hop, wind up, kick on arrival, then scuttle back to their post; idle
+    /// ones face out with a small sideways shuffle. (0.7.1: they used to slide flat and kick before they got there.)
+    /// </summary>
     private static void MoveGuards(Vector3 zone, float now)
     {
         for (var i = 0; i < Guards.Count; i++)
@@ -322,31 +350,69 @@ internal static class TaskUpgrades
             var g = Guards[i];
             if (g.Model == null) continue;
             var t = (now - g.Start) / TaskmasterRules.GuardTripSeconds;
-            Vector3 at;
-            Vector3 look;
-            if (t >= 0f && t < 0.35f)
+            var pose = TaskmasterRules.GuardPose(t);
+
+            // keep running at the core while it rolls, so the crab meets it
+            if (!g.Kicked && g.Core != null && !g.Core.isDespawning)
             {
-                var k = t / 0.35f;
-                at = Vector3.Lerp(g.From, g.To, k);
-                look = g.To - g.From;
-            }
-            else if (t >= 0.35f && t < 1f)
-            {
-                var k = (t - 0.35f) / 0.65f;
-                at = Vector3.Lerp(g.To, g.Post, k);
-                look = zone - at; // kicked toward the goal, backing off
-            }
-            else
-            {
-                at = g.Post;
-                look = g.Post - zone;
+                var c = g.Core.transform.position;
+                var (dx, dz) = TaskmasterRules.Direction(c.x, c.z, zone.x, zone.z);
+                if (dx != 0f || dz != 0f) g.To = new Vector3(c.x - dx * TaskmasterRules.KickStandOff, zone.y, c.z - dz * TaskmasterRules.KickStandOff);
             }
 
-            at.y = zone.y + 0.04f * MathF.Sin(now * 5f + i);
+            if (!g.Kicked && pose.Phase != GuardPhase.Out) Kick(g, zone, now);
+
+            Vector3 at;
+            Vector3 look;
+            switch (pose.Phase)
+            {
+                case GuardPhase.Out:
+                    at = Vector3.Lerp(g.From, g.To, pose.Travel);
+                    look = g.To - g.From;
+                    break;
+                case GuardPhase.Kick:
+                    at = g.To;
+                    look = zone - g.To;
+                    break;
+                case GuardPhase.Back:
+                    at = Vector3.Lerp(g.To, g.Post, pose.Travel);
+                    look = g.Post - g.To;
+                    break;
+                default:
+                    var side = new Vector3(-(g.Post.z - zone.z), 0f, g.Post.x - zone.x).normalized;
+                    at = g.Post + side * (0.15f * MathF.Sin(now * 1.7f + i * 1.3f));
+                    look = g.Post - zone;
+                    break;
+            }
+
+            // lunge forward into the kick
+            var forward = look;
+            forward.y = 0f;
+            if (forward.sqrMagnitude > 0.001f) at += forward.normalized * pose.Lunge;
+            at.y = zone.y + pose.Lift;
             g.Model.transform.position = at;
-            look.y = 0f;
-            if (look.sqrMagnitude > 0.001f) g.Model.transform.rotation = Quaternion.LookRotation(look);
+            if (forward.sqrMagnitude > 0.001f)
+            {
+                var turn = Quaternion.LookRotation(forward);
+                g.Model.transform.rotation = Quaternion.Slerp(g.Model.transform.rotation, turn * Quaternion.Euler(pose.Pitch, 0f, 0f), 0.35f);
+            }
+
+            g.Model.transform.localScale = Vector3.Scale(GuardSize(g), new Vector3(pose.Squash.X, pose.Squash.Y, pose.Squash.X));
         }
+    }
+
+    private static readonly Dictionary<IntPtr, Vector3> GuardSizes = new();
+
+    private static Vector3 GuardSize(Guard g)
+    {
+        var model = g.Model!;
+        if (!GuardSizes.TryGetValue(model.Pointer, out var size))
+        {
+            size = model.transform.localScale;
+            GuardSizes[model.Pointer] = size;
+        }
+
+        return size;
     }
 
     // ================================================================================================================
