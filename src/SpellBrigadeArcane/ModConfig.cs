@@ -17,6 +17,13 @@ internal static class ModConfig
 
     public static ConfigEntry<bool> TestHotkeys { get; private set; } = null!;
 
+    public static ConfigEntry<float> BirdYaw { get; private set; } = null!;
+
+    public static ConfigEntry<string> GambleKey { get; private set; } = null!;
+    public static ConfigEntry<float> GambleVolume { get; private set; } = null!;
+
+    public static ConfigEntry<bool> GambleCaptures { get; private set; } = null!;
+
     public static void Init(ConfigFile config)
     {
         LongShot = config.Bind("General", "LongShot", true,
@@ -43,5 +50,20 @@ internal static class ModConfig
         TestHotkeys = config.Bind("Debug", "TestHotkeys", false,
             "Test aid: in a mission, Ctrl+8 infuses one of your Spells with the next element (Fire, Ice, Acid, Lightning, " +
             "Dark in turn), without the choice screen; Ctrl+9 drops a Health Potion next to you (host or solo).");
+
+        BirdYaw = config.Bind("General", "BirdYaw", 0f,
+            "Turns the Collector's bird model by this many degrees, for a model in plugins/SpellBrigadeArcane/birds/ that " +
+            "flies sideways or backwards (try 90, 180 or -90).");
+
+        GambleKey = config.Bind("General", "GambleKey", "G",
+            "Gamble (tier 7): this key pulls the slot machine lever on a level-up, besides clicking it. A key " +
+            "name from Unity's Input System (G, H, F1, ...); leave empty for clicking only.");
+
+        GambleVolume = config.Bind("General", "GambleVolume", 0.8f,
+            "Gamble (tier 7): volume of the slot machine sounds (lever, reels, results), 0 to 1; 0 = silent.");
+
+        GambleCaptures = config.Bind("Debug", "GambleCaptures", false,
+            "Test aid: screenshots of the first 3 slot machine pulls each session (at the pull, mid-spin and as each reel " +
+            "lands) in BepInEx/ArcaneCaptures/.");
     }
 }

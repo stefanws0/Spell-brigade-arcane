@@ -22,7 +22,10 @@ internal static class ArcaneDetails
 
         var description = details.descriptionStringLocalizer != null ? details.descriptionStringLocalizer.GetComponent<TMP_Text>() : null;
         if (description != null)
-            description.text = view.Unlocked ? def.Description : ArcaneText.Locked(masteries, Progress.UnlockMasteries) + "\n" + def.Description;
+            description.text = def.ComingSoon ? ArcaneText.ComingSoon + "\n" + def.Description
+                : view.NotForSale ? ArcaneText.MasteryComingSoon + "\n" + def.Description
+                : view.Unlocked ? def.Description
+                : ArcaneText.Locked(masteries, Progress.UnlockThreshold(def.Tier)) + "\n" + def.Description;
 
         ShowStats(details, def, view);
 
@@ -32,7 +35,7 @@ internal static class ArcaneDetails
         details.SetFinalUpgradeOpacity(view.MasteryRevealed ? 1f : HiddenMasteryOpacity);
 
         var cost = details.costText;
-        cost.transform.parent.gameObject.SetActive(view.Unlocked && !view.Maxed);
+        cost.transform.parent.gameObject.SetActive(view.Unlocked && !view.NotForSale && !view.Maxed);
         cost.text = ArcaneText.Price(view.Price);
         cost.color = view.CanAfford ? details.canAffordTextColor : details.cannotAffordTextColor;
 
@@ -50,11 +53,11 @@ internal static class ArcaneDetails
             var row = rows[i];
             row.gameObject.SetActive(true);
             row.statName.text = gain.Label;
-            var now = ArcaneText.Percent(def.PercentAt(gain.Stat, view.Level));
+            var now = ArcaneText.Value(gain, def.PercentAt(gain.Stat, view.Level));
             row.currentStatPanel.SetActive(noMoreStats);
             row.currentToNextStatPanel.SetActive(!noMoreStats);
             for (var v = 0; v < row.currentValues.Count; v++) row.currentValues[v].text = now;
-            row.nextValue.text = ArcaneText.Percent(def.PercentAt(gain.Stat, view.Level + 1));
+            row.nextValue.text = ArcaneText.Value(gain, def.PercentAt(gain.Stat, view.Level + 1));
         }
     }
 }

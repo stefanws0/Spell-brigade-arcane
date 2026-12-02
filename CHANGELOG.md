@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- New seventh tier, next to the sixth. It opens at 16 Masteries (the game's and the sixth tier's together) and its levels raise new stats only. This release sells two of its four enchantments: Collector and Gamble. Taskmaster and Minionmancer are shown as "coming soon".
+- Collector: from its first level a bird flies out to XP orbs beyond your reach and brings them back. Each level makes those orbs worth more (up to +25%); it carries 1 orb per trip, 2 from level 3, 3 from level 5. It flies like a real bird (always forward, banking into turns, swooping down for orbs, pulling up early for rocks), grows in three stages and turns golden as it fills up, with the orb it carries in its claws. Its Mastery level is coming soon and can't be bought yet.
+- Gamble: a slot machine on the level-up shop. Pull the lever right of the cards (or press G) and every offered stat card spins like a reel; the reels stop left to right and each card lands one rarity up or down. Win chances: 70% from Common, 50% from Rare, 35% from Epic, 25% on a Legendary. A Legendary that wins goes x1.5; a Common that loses becomes a dud worth nothing. A card the game has no higher (or lower) version of plays its top (bottom) rarity the same way. Each level gives 1 pull per mission (up to 5). Its Mastery, Loaded Dice: +15% on every win chance. Reel sounds, a jackpot coin shower and a summary line under the cards. New spells, infusions, variants and artifacts can't be gambled. `[General] GambleKey` changes the key, `[General] GambleVolume` the volume.
+- For other mods: `SpellBrigadeArcane.GambleApi` (`CanGamble`, `PullsLeft`, `AddPull(source)`), e.g. a pickup that gives an extra pull.
+- Own emblems for Collector and Gamble.
+- Overkill was removed; gold spent on it is refunded when the mod loads.
+- `[Debug] TestLevels` accepts the new names, e.g. `Collector=6`.
+
 ## 0.5.2
 
 - Fix: the game's 1.3 update re-stamps its save, and the mod took that for a save reset and dropped the sixth tier. A changed stamp now only counts as a reset when the game's bought enchantment levels went down too. If you lost your sixth tier, copy `config/SpellBrigadeArcane/save.json.reset-<number>` over `save.json` with the game closed.

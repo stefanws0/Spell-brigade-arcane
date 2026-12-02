@@ -1,0 +1,72 @@
+namespace SpellBrigadeArcane.Tests;
+
+using SpellBrigadeArcane.Core;
+using Xunit;
+
+public class TierSevenTests
+{
+    [Theory]
+    [InlineData(0, 1f)]
+    [InlineData(1, 1.1f)]
+    [InlineData(5, 1.5f)]
+    [InlineData(9, 1.5f)]
+    [InlineData(-3, 1f)]
+    public void StackMultiplier_IsTenPercentPerStackUpToFive(int stacks, float expected) =>
+        Assert.Equal(expected, TierSeven.StackMultiplier(stacks), 4);
+
+    [Fact]
+    public void ScaleHit_MinionBonusOnlyForMinionHits()
+    {
+        Assert.Equal(130f, TierSeven.ScaleHit(100f, true, 30f, 0), 3);
+        Assert.Equal(100f, TierSeven.ScaleHit(100f, false, 30f, 0), 3);
+    }
+
+    [Fact]
+    public void ScaleHit_StacksMultiply()
+    {
+        // 100 × 1.3 (minion) × 1.5 (5 stacks)
+        Assert.Equal(195f, TierSeven.ScaleHit(100f, true, 30f, 5), 2);
+    }
+
+    [Fact]
+    public void ScaleHit_StacksIgnoredForNonMinionHits() =>
+        Assert.Equal(100f, TierSeven.ScaleHit(100f, false, 0f, 5), 3);
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(-5f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void ScaleHit_LeavesBadAmountsAlone(float amount) =>
+        Assert.Equal(amount, TierSeven.ScaleHit(amount, true, 30f, 5));
+
+    [Fact]
+    public void ScaleHit_NeverLowersAHit() =>
+        Assert.Equal(100f, TierSeven.ScaleHit(100f, true, -50f, 0), 3);
+
+    [Fact]
+    public void Nearest_PicksClosestWithinReach()
+    {
+        var candidates = new[] { (1, 3f, 0f), (2, 1f, 1f), (3, 10f, 0f) };
+        Assert.Equal(2, TierSeven.Nearest(0f, 0f, candidates, 4f));
+    }
+
+    [Fact]
+    public void Nearest_SkipsExcludedAndFarOnes()
+    {
+        var candidates = new[] { (1, 0.5f, 0f), (2, 5f, 0f) };
+        Assert.Null(TierSeven.Nearest(0f, 0f, candidates, 4f, exclude: 1));
+    }
+
+    [Fact]
+    public void Stacks_CapAndForgetGoneMinions()
+    {
+        var stacks = new BloodthirstStacks();
+        for (var i = 0; i < 8; i++) stacks.AddKill(7);
+        stacks.AddKill(9);
+        Assert.Equal(TierSeven.MaxStacks, stacks.Get(7));
+        stacks.KeepOnly(new HashSet<int> { 9 });
+        Assert.Equal(0, stacks.Get(7));
+        Assert.Equal(1, stacks.Get(9));
+    }
+}

@@ -14,6 +14,22 @@ public class ArcaneRunner : MonoBehaviour
     {
     }
 
+    /// <summary>The injected runner (for coroutines).</summary>
+    internal static ArcaneRunner? Instance { get; set; }
+
+    /// <summary>After the game's own Update code: keeps the cards under spinning reels switched off.</summary>
+    public void LateUpdate()
+    {
+        try
+        {
+            GambleShop.KeepCardsHidden();
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("gamble-late", ex, Time.unscaledTime);
+        }
+    }
+
     public void Update()
     {
         var now = Time.unscaledTime;
@@ -52,6 +68,33 @@ public class ArcaneRunner : MonoBehaviour
         {
             LongShotHook.Pause(); // never scale with a stale wizard position
             ModLog.ErrorThrottled("long-shot-update", ex, now);
+        }
+
+        try
+        {
+            CollectorBird.Update(now);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("collector-bird", ex, now);
+        }
+
+        try
+        {
+            GambleShop.Update(now);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("gamble-shop", ex, now);
+        }
+
+        try
+        {
+            TierSevenHook.Update(now);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("tier-seven-update", ex, now);
         }
 
         try

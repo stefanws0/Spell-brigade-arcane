@@ -43,6 +43,7 @@ public static class RunBonuses
             if (level == 0) continue;
             foreach (var gain in def.Gains)
             {
+                if (!gain.IsGameStat) continue; // the mod's own stats (seventh tier) are applied by their feature, see ModStat
                 var percent = def.PercentAt(gain.Stat, level);
                 if (!(percent > 0f)) continue;
                 var target = SpellOnlyStats.Contains(gain.Stat) ? BonusTarget.EverySpell : BonusTarget.Character;
@@ -54,6 +55,17 @@ public static class RunBonuses
         }
 
         return bonuses;
+    }
+
+    /// <summary>The percent of one of the mod's own stats (e.g. the Collector's orb value) at the given levels; 0 if none.</summary>
+    public static float ModStat(IReadOnlyList<EnchantmentDef> defs, Func<ArcaneId, int> levelOf, string stat)
+    {
+        var total = 0f;
+        foreach (var def in defs)
+            foreach (var gain in def.Gains)
+                if (!gain.IsGameStat && gain.Stat == stat)
+                    total += def.PercentAt(stat, Math.Clamp(levelOf(def.Id), 0, def.MaxLevel));
+        return total;
     }
 
     /// <summary>

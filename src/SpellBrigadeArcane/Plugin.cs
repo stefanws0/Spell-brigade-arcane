@@ -6,11 +6,12 @@ using HarmonyLib;
 
 /// <summary>BepInEx entry point: sets up logging and config and injects <see cref="ArcaneRunner"/>.</summary>
 [BepInPlugin(Guid, Name, Version)]
+[BepInDependency("com.stefanws0.spellbrigadetestkit", BepInDependency.DependencyFlags.SoftDependency)]
 public class Plugin : BasePlugin
 {
     public const string Guid = "com.stefanws0.spellbrigadearcane";
     public const string Name = "SpellBrigadeArcane";
-    public const string Version = "0.5.1";
+    public const string Version = "0.6.0";
 
     /// <summary>For the mod's one patch (Long Shot). Nothing is patched at load.</summary>
     public static Harmony Harmony { get; private set; } = null!;
@@ -22,7 +23,8 @@ public class Plugin : BasePlugin
         ModLog.Step("Load: config");
         ModConfig.Init(Config);
         ModLog.Step("Load: registering ArcaneRunner");
-        AddComponent<ArcaneRunner>();
+        ArcaneRunner.Instance = AddComponent<ArcaneRunner>();
+        Game.KitSelfTest.Register(); // Gamble's steps for the Test Kit's hands-free self-test, when the kit is there
         ModLog.Step("Load: done");
         ModLog.Info($"{Name} {Version} loaded. Scan: {(ModConfig.Scan.Value ? "ON" : "off")}.");
     }

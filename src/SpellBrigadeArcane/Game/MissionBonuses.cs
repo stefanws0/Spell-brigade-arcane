@@ -37,6 +37,33 @@ internal static class MissionBonuses
     /// <summary>Reach's Mastery is owned (or set by TestLevels) and not cursed off this mission.</summary>
     public static bool LongShotActive { get; private set; }
 
+    /// <summary>At least one Collector level is owned (or set by TestLevels) and not cursed off this mission: the bird flies.</summary>
+    public static bool CollectorActive { get; private set; }
+
+    /// <summary>Orbs the bird carries per trip this mission.</summary>
+    public static int CollectorCapacity { get; private set; }
+
+    /// <summary>The Collector's level this mission (0-6), for the bird's look stage.</summary>
+    public static int CollectorLevel { get; private set; }
+
+    /// <summary>The Collector's Mastery (coming soon) is owned this mission.</summary>
+    public static bool CollectorMasteryActive { get; private set; }
+
+    /// <summary>The Collector's level bonus on orbs the bird brings, in percent (0 without levels).</summary>
+    public static float CollectorOrbPercent { get; private set; }
+
+    /// <summary>Minionmancer's level bonus on the local player's summon and turret hits, in percent (0 without levels).</summary>
+    public static float MinionDamagePercent { get; private set; }
+
+    /// <summary>Minionmancer's Mastery (Bloodthirst) is owned this mission.</summary>
+    public static bool BloodthirstActive { get; private set; }
+
+    /// <summary>Gamble's gambles for this mission (0 without levels).</summary>
+    public static int GambleCharges { get; private set; }
+
+    /// <summary>Gamble's Mastery (Loaded Dice: better odds) is owned this mission.</summary>
+    public static bool LoadedDiceActive { get; private set; }
+
     public static void Tick(float now)
     {
         if (now < _next) return;
@@ -46,6 +73,7 @@ internal static class MissionBonuses
         {
             PotionBeltActive = false;
             LongShotActive = false;
+            CollectorActive = false;
             ModLog.StepOnce("bonus-find", "MissionBonuses: first FindObjectsOfType");
             _identity = PlayerAccess.LocalIdentity();
             if (_identity == null)
@@ -89,12 +117,24 @@ internal static class MissionBonuses
             return true;
         }
 
-        var levelOf = LevelSource();
+        // a "coming soon" enchantment gives nothing, even with levels in the save or set by TestLevels: it is locked
+        var rawLevelOf = LevelSource();
+        Func<ArcaneId, int> levelOf = id => ArcaneState.Def(id).ComingSoon ? 0 : rawLevelOf(id);
         var bonuses = RunBonuses.ForLevels(ArcaneState.Defs, levelOf);
         _spellBonuses = bonuses.Where(b => b.Target == BonusTarget.EverySpell).ToList();
         _prism = ArcaneState.Def(ArcaneId.Attunement).HasMastery(levelOf(ArcaneId.Attunement)) ? new PrismTracker() : null;
         PotionBeltActive = ArcaneState.Def(ArcaneId.Alchemy).HasMastery(levelOf(ArcaneId.Alchemy));
         LongShotActive = ArcaneState.Def(ArcaneId.Reach).HasMastery(levelOf(ArcaneId.Reach));
+        var collectorLevel = levelOf(ArcaneId.Collector);
+        CollectorActive = collectorLevel > 0;
+        CollectorCapacity = CollectorRules.Capacity(collectorLevel);
+        CollectorLevel = collectorLevel;
+        CollectorMasteryActive = ArcaneState.Def(ArcaneId.Collector).HasMastery(collectorLevel);
+        CollectorOrbPercent = RunBonuses.ModStat(ArcaneState.Defs, levelOf, CollectorRules.OrbValueStat);
+        MinionDamagePercent = RunBonuses.ModStat(ArcaneState.Defs, levelOf, TierSeven.MinionDamageStat);
+        BloodthirstActive = ArcaneState.Def(ArcaneId.Minionmancer).HasMastery(levelOf(ArcaneId.Minionmancer));
+        GambleCharges = Gamble.Charges(RunBonuses.ModStat(ArcaneState.Defs, levelOf, Gamble.ChargesStat));
+        LoadedDiceActive = ArcaneState.Def(ArcaneId.Gamble).HasMastery(levelOf(ArcaneId.Gamble));
 
         var stats = identity.stats;
         var modifiers = new List<(StatType, float)>();
@@ -106,7 +146,9 @@ internal static class MissionBonuses
         }
 
         ModLog.Info($"MissionBonuses: levels {Describe(levelOf)}; {modifiers.Count} character bonus(es) to send, " +
-                    $"{_spellBonuses.Count} per-spell bonus(es), Prism {(_prism != null ? "on" : "off")}, Potion Belt {(PotionBeltActive ? "on" : "off")}, Long Shot {(LongShotActive ? "on" : "off")}.");
+                    $"{_spellBonuses.Count} per-spell bonus(es), Prism {(_prism != null ? "on" : "off")}, Potion Belt {(PotionBeltActive ? "on" : "off")}, Long Shot {(LongShotActive ? "on" : "off")}, " +
+                    FormattableString.Invariant($"Collector {(CollectorActive ? "on" : "off")} (orb value +{CollectorOrbPercent:0.#}%, {CollectorCapacity} per trip), ") +
+                    FormattableString.Invariant($"minion Damage +{MinionDamagePercent:0.#}% (Bloodthirst {(BloodthirstActive ? "on" : "off")}), Gamble {GambleCharges} (Loaded Dice {(LoadedDiceActive ? "on" : "off")})."));
         if (modifiers.Count > 0)
         {
             _verifyAt = now + VerifyDelay;
@@ -132,7 +174,7 @@ internal static class MissionBonuses
     }
 
     private static string Describe(Func<ArcaneId, int> levelOf) =>
-        string.Join(", ", Enum.GetValues<ArcaneId>().Select(id => $"{id} {levelOf(id)}"));
+        string.Join(", ", ArcaneState.Defs.Select(d => d.Id).Select(id => $"{id} {levelOf(id)}"));
 
     /// <summary>The modifier for a character bonus, checked against the wizard's own stat. False (and a warning) if it can't be given.</summary>
     private static bool TryCharacterModifier(PlayerStats stats, StatBonus bonus, out StatType type, out float value)
@@ -241,6 +283,15 @@ internal static class MissionBonuses
         _prism = null;
         PotionBeltActive = false;
         LongShotActive = false;
+        CollectorActive = false;
+        CollectorCapacity = 0;
+        CollectorLevel = 0;
+        CollectorMasteryActive = false;
+        CollectorOrbPercent = 0f;
+        MinionDamagePercent = 0f;
+        BloodthirstActive = false;
+        GambleCharges = 0;
+        LoadedDiceActive = false;
         SpellsDone.Clear();
         VerifyStats.Clear();
     }

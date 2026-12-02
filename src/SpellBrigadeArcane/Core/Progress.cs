@@ -13,6 +13,12 @@ public sealed class Progress
     /// <summary>Spec: the row opens at 12 Masteries (game enchantments at max level). Row V opens at 8.</summary>
     public const int UnlockMasteries = 12;
 
+    /// <summary>Spec (29 Nov): the seventh tier opens at 16 Masteries, the game's and the sixth tier's together.</summary>
+    public const int UnlockMasteriesSeventh = 16;
+
+    /// <summary>The Masteries a tier needs before it opens.</summary>
+    public static int UnlockThreshold(int tier) => tier >= Catalog.SeventhTier ? UnlockMasteriesSeventh : UnlockMasteries;
+
     /// <summary>Prices above this are rejected (TryBuy) or clamped (FromSave), so the sums of a tampered save can't overflow.</summary>
     public const int MaxPrice = 10_000_000;
 
@@ -31,11 +37,17 @@ public sealed class Progress
 
     public static bool IsUnlocked(int gameMasteries, int threshold, bool debugUnlock) => debugUnlock || gameMasteries >= threshold;
 
-    public int Level(ArcaneId id) => _paid[id].Count;
+    public int Level(ArcaneId id) => _paid.TryGetValue(id, out var paid) ? paid.Count : 0;
+
+    /// <summary>This mod's enchantments at max level (with their Mastery) in <paramref name="tier"/>.</summary>
+    public int Masteries(int tier) => _catalog.Count(d => d.Tier == tier && IsMaxed(d.Id));
+
+    /// <summary>All levels bought in one tier (each tier's prices grow with its own levels, like a game tier).</summary>
+    public int LevelsInTier(int tier) => _catalog.Where(d => d.Tier == tier).Sum(d => Level(d.Id));
 
     public bool IsMaxed(ArcaneId id) => Level(id) >= Catalog.Get(_catalog, id).MaxLevel;
 
-    public IReadOnlyList<int> Paid(ArcaneId id) => _paid[id].AsReadOnly();
+    public IReadOnlyList<int> Paid(ArcaneId id) => _paid.TryGetValue(id, out var paid) ? paid.AsReadOnly() : Array.Empty<int>();
 
     /// <summary>Records one bought level at <paramref name="price"/>. False (nothing changes) if it is already maxed.</summary>
     public bool TryBuy(ArcaneId id, int price)
@@ -93,7 +105,15 @@ public sealed class Progress
             }
 
             var id = (ArcaneId)Enum.Parse(typeof(ArcaneId), pair.Key);
-            if (!progress._paid.ContainsKey(id) || pair.Value == null) continue;
+            if (pair.Value == null) continue;
+            if (!progress._paid.ContainsKey(id))
+            {
+                // An enchantment the mod no longer has (Overkill, 30 Nov): every level bought is refunded.
+                foreach (var paid in pair.Value) excess += Math.Clamp(paid, 0, MaxPrice);
+                if (pair.Value.Count > 0) notes.Add($"{id} was removed: {pair.Value.Count} level(s) refunded");
+                continue;
+            }
+
             var max = Catalog.Get(catalog, id).MaxLevel;
             for (var i = 0; i < pair.Value.Count; i++)
             {

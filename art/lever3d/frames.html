@@ -1,0 +1,35 @@
+<!doctype html><html><body style="margin:0">
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
+const W=300,H=705, SS=2;
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true,alpha:true});
+r.setPixelRatio(SS); r.setSize(W,H); r.setClearColor(0x000000,0); r.outputColorSpace=THREE.SRGBColorSpace; document.body.appendChild(r.domElement);
+const scene=new THREE.Scene();
+scene.add(new THREE.AmbientLight(0xffffff,1.6));
+const key=new THREE.DirectionalLight(0xffffff,1.8); key.position.set(-0.6,1.0,1.4); scene.add(key);
+const tex=await new THREE.TextureLoader().loadAsync('tex.png'); tex.colorSpace=THREE.SRGBColorSpace; tex.anisotropy=8;
+const obj=await new OBJLoader().loadAsync('model.obj');
+let src; obj.traverse(o=>{if(o.isMesh) src=o.geometry;});
+const P=src.attributes.position.array, N=src.attributes.normal?.array, U=src.attributes.uv.array;
+const A={p:[],n:[],u:[]}, B={p:[],n:[],u:[]};
+for(let f=0; f<P.length/9; f++){
+  let cx=0,cy=0,cz=0; for(let k=0;k<3;k++){cx+=P[f*9+k*3];cy+=P[f*9+k*3+1];cz+=P[f*9+k*3+2];} cx/=3;cy/=3;cz/=3;
+  const isArm = cy>-0.13 && Math.abs(cx)<0.25 && (cz>0.1 || (cz>0.083 && Math.abs(cx)<0.055 && cy<0.62));
+  const t=isArm?A:B;
+  for(let k=0;k<9;k++){t.p.push(P[f*9+k]); if(N) t.n.push(N[f*9+k]);} for(let k=0;k<6;k++) t.u.push(U[f*6+k]);
+}
+function mk(t){const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(t.p,3));
+  if(t.n.length) g.setAttribute('normal',new THREE.Float32BufferAttribute(t.n,3)); else g.computeVertexNormals();
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(t.u,2));
+  return new THREE.Mesh(g,new THREE.MeshLambertMaterial({map:tex}));}
+const base=mk(B), arm=mk(A);
+const pivot=new THREE.Group(); pivot.position.set(0,-0.111,0.155); arm.position.set(0,0.111,-0.155); pivot.add(arm);
+scene.add(base); scene.add(pivot);
+const cam=new THREE.OrthographicCamera(-0.47,0.47,1.104,-1.104,0.01,20);
+const el=8*Math.PI/180; cam.position.set(0,6*Math.sin(el),6*Math.cos(el)); cam.lookAt(0,0,0);
+window.shot=(deg)=>{pivot.rotation.x=deg*Math.PI/180; r.render(scene,cam); return r.domElement.toDataURL('image/png');};
+window.counts=[A.p.length/9,B.p.length/9];
+window.ready=true;
+</script></body></html>

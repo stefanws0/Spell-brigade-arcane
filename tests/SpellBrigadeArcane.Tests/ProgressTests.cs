@@ -98,6 +98,19 @@ public class ProgressTests
     }
 
     [Fact]
+    public void FromSave_RefundsEveryLevelOfARemovedEnchantment()
+    {
+        var data = new SaveData { Paid = { ["Overkill"] = new List<int> { 100, 200, 300 }, ["Reach"] = new List<int> { 50 } } };
+        var p = Progress.FromSave(Five, data, out var excess, out var notes);
+        Assert.Equal(600, excess);
+        Assert.Equal(0, p.Level(ArcaneId.Overkill));
+        Assert.Empty(p.Paid(ArcaneId.Overkill));
+        Assert.Equal(1, p.Level(ArcaneId.Reach));
+        Assert.Single(notes);
+        Assert.False(p.ToSave().Paid.ContainsKey("Overkill"));
+    }
+
+    [Fact]
     public void FromSave_DropsLevelsAboveMaxAndReturnsTheirGold()
     {
         var data = new SaveData { Paid = { ["Volley"] = new List<int> { 10, 20, 30 } } };

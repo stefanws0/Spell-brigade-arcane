@@ -94,6 +94,7 @@ internal static class TestHotkeys
         ModLog.Info("TestHotkeys: dropped a Health Potion next to you.");
     }
 
+
     /// <summary>Ctrl+6: every spell's base stats (from the game's spell configurations) to SpellBrigadeArcane-art/spells.txt.</summary>
     private static void DumpSpells()
     {
