@@ -98,13 +98,7 @@ internal static class StatScan
 
     private static GameplayPlayerIdentity? FindLocalIdentity()
     {
-        foreach (var obj in Object.FindObjectsOfType(Il2CppType.Of<GameplayPlayerIdentity>()))
-        {
-            var identity = obj?.TryCast<GameplayPlayerIdentity>();
-            if (identity != null && identity.IsOwner) return identity;
-        }
-
-        return null;
+        return PlayerAccess.LocalIdentity();
     }
 
     private static void DescribeStats(PlayerStats stats, List<string> lines)

@@ -55,7 +55,8 @@ internal static class BeltHud
         if (_slot == null || _bar == null || _marker == null)
         {
             if (now < _nextFind) return;
-            _nextFind = now + 1f;
+            // perf: a level search each try; quick at first, then rarely if the health bar never turns up
+            _nextFind = now + (++_findTries <= 10 ? 1f : 10f);
             try
             {
                 if (!Build()) return;
@@ -160,6 +161,8 @@ internal static class BeltHud
         }
     }
 
+    private static int _findTries;
+
     private static bool Build()
     {
         _markerShown = default;
@@ -168,6 +171,7 @@ internal static class BeltHud
         ModLog.StepOnce("belt-hud-find", "BeltHud: first FindObjectOfType PlayerHealthDisplay");
         _display = Object.FindObjectOfType(Il2CppType.Of<PlayerHealthDisplay>())?.TryCast<PlayerHealthDisplay>();
         if (_display == null) return false;
+        _findTries = 0;
         _bar = _display.bar;
         var barRect = _bar == null ? null : _bar.transform.TryCast<RectTransform>();
         if (barRect == null) return false;

@@ -163,13 +163,13 @@ internal static class CoopSync
 
         if (now < _nextHost) return;
         _nextHost = now + HostEvery;
-        var found = Object.FindObjectsOfType(Il2CppType.Of<GameplayPlayerIdentity>());
+        var found = PlayerAccess.Identities(); // perf: the game's own player list, no level search
         var byClient = new Dictionary<ulong, GameplayPlayerIdentity>();
         if (found != null)
         {
-            foreach (var obj in found)
+            for (var i = 0; i < found.Count; i++)
             {
-                var identity = obj?.TryCast<GameplayPlayerIdentity>();
+                var identity = found[i];
                 if (identity != null && identity.stats != null) byClient[identity.OwnerClientId] = identity;
             }
         }

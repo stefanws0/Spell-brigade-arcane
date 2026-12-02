@@ -2,6 +2,7 @@
 
 ## 0.7.1
 
+- Performance: no more whole-level searches during a run (they cost a dropped frame on slower hosts). Summons, turrets and health potions are tracked as the game spawns them, players come from the game's own player list, and the Enchantments screen is only looked for in the hub.
 - Enchantments screen: on smaller or narrower screens the seventh column no longer runs under the details text. The grid shrinks just enough to fit, and refits when the window size changes.
 - Crab goalkeepers: the kick now lands when the crab reaches the core (it used to fly off before the crab got there). The crabs scuttle out in little hops, crouch and lunge into the kick, scuttle back, and shuffle sideways while they wait. The gold kick burst is smaller and sits between crab and core.
 - Co-op step 1 (not yet tested with two players). Why: the game runs every player's spells on every PC and only the host's copy really damages enemies; objectives run on the host. So a joined player's Long Shot, Minionmancer, Speed/Range levels and Taskmaster did nothing real.

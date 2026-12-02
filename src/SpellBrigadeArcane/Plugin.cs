@@ -26,6 +26,7 @@ public class Plugin : BasePlugin
         ArcaneRunner.Instance = AddComponent<ArcaneRunner>();
         Game.KitSelfTest.Register(); // Gamble's steps for the Test Kit's hands-free self-test, when the kit is there
         Game.TaskmasterSelfTest.Register(); // Taskmaster objective upgrade steps (orders 900-985)
+        Game.Spawned.Install(); // perf: live lists of summons, turret spells and potions instead of level searches
         ModLog.Step("Load: done");
         ModLog.Info($"{Name} {Version} loaded. Scan: {(ModConfig.Scan.Value ? "ON" : "off")}.");
     }

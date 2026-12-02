@@ -264,13 +264,12 @@ internal static class TierSevenHook
     /// <summary>The owner's summons and current turret (twice a second), and drops the stacks of the ones that are gone.</summary>
     private static void RefreshMinions()
     {
-        ModLog.StepOnce("tier7-find", "TierSeven: first FindObjectsOfType for summons and turrets");
+        ModLog.StepOnce("tier7-find", "TierSeven: first read of the summon and turret lists");
         SummonSpots.Clear();
         Minions.Clear();
         _turretId = 0;
-        foreach (var obj in Object.FindObjectsOfType(Il2CppType.Of<Summon>()))
+        foreach (var summon in Spawned.Summons.Live())
         {
-            var summon = obj.TryCast<Summon>();
             if (summon == null || summon.OwnerClientId != _localClientId) continue;
             var id = summon.GetInstanceID();
             var p = summon.transform.position;
@@ -278,9 +277,8 @@ internal static class TierSevenHook
             Minions[id] = summon.transform;
         }
 
-        foreach (var obj in Object.FindObjectsOfType(Il2CppType.Of<TurretSpell>()))
+        foreach (var spell in Spawned.TurretSpells.Live())
         {
-            var spell = obj.TryCast<TurretSpell>();
             if (spell == null || !spell.IsOwner) continue;
             var turret = spell.GetCurrentTurret();
             if (turret == null) continue;

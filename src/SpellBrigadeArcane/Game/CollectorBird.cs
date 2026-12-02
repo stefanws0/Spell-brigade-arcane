@@ -252,13 +252,7 @@ internal static class CollectorBird
         {
             _potionScanAt = now;
             PotionCache.Clear();
-            var found = Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<HealthPickup>());
-            if (found != null)
-                foreach (var obj in found)
-                {
-                    var potion = obj?.TryCast<HealthPickup>();
-                    if (potion != null) PotionCache.Add(potion);
-                }
+            PotionCache.AddRange(Spawned.Potions.Live()); // perf: kept from the potions' own spawn calls, no level search
         }
 
         PotionsByKey.Clear();

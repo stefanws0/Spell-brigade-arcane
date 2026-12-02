@@ -42,7 +42,8 @@ internal static class GameVfx
         var parts = path.Split('/');
         if (!Roots.TryGetValue(parts[0], out var root) || root == null || root.WasCollected)
         {
-            if (Time.realtimeSinceStartup - _indexedAt > 10f) Index();
+            // perf: FindObjectsOfTypeAll is very slow; re-index only for a path not already known to be missing
+            if (!Missing.Contains(path) && Time.realtimeSinceStartup - _indexedAt > 10f) Index();
             if (!Roots.TryGetValue(parts[0], out root) || root == null)
             {
                 if (Missing.Add(path)) ModLog.Info($"Taskmaster: game effect {path} isn't loaded; using the plain look.");

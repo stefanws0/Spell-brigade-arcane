@@ -37,6 +37,9 @@ internal static class ArcaneShop
         {
             if (now < _nextFind) return;
             _nextFind = now + FindInterval;
+            // perf: the Enchantments screen only exists in the hub; never search the level for it during a run
+            var players = PlayerAccess.Identities();
+            if (players != null && players.Count > 0) return;
             ModLog.StepOnce("shop-find", "ArcaneShop: first FindObjectsOfType");
             _buyer = FindReadyBuyer();
             if (_buyer == null) return;
