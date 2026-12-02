@@ -158,6 +158,14 @@ public sealed class BirdBrain
     /// <summary>Removes one carried orb that no longer exists.</summary>
     public void Lost(int key) => _carried.Remove(key);
 
+    /// <summary>Stop fetching and fly home with what it carries now (a potion goes straight to the wizard).</summary>
+    public void ReturnNow()
+    {
+        if (State != BirdState.Fetching || _carried.Count == 0) return;
+        Target = null;
+        State = BirdState.Returning;
+    }
+
     /// <summary>Collector Mastery: dive onto a tough enemy at this spot (only from circling, with nothing carried).</summary>
     public bool Dive(Vector3 target)
     {

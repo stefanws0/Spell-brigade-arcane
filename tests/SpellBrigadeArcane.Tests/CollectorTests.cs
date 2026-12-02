@@ -276,3 +276,14 @@ public class SeventhTierTests
         Assert.Equal(6, levels[ArcaneId.Collector]);
     }
 }
+
+public class BirdReturnNowTests
+{
+    [Fact]
+    public void ReturnNow_OnlyWhenFetchingWithSomething()
+    {
+        var brain = new SpellBrigadeArcane.Core.BirdBrain(System.Numerics.Vector3.Zero);
+        brain.ReturnNow();
+        Xunit.Assert.Equal(SpellBrigadeArcane.Core.BirdState.Idle, brain.State);
+    }
+}

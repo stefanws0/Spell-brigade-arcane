@@ -155,7 +155,11 @@ internal static class CollectorBird
         if (step.Picked != null)
         {
             _fetched++;
-            if (PotionsByKey.ContainsKey(step.Picked.Value)) PotionsFetched++;
+            if (PotionsByKey.ContainsKey(step.Picked.Value))
+            {
+                PotionsFetched++;
+                brain.ReturnNow(); // r27: with orbs around it kept fetching and the potion never reached the wizard
+            }
         }
 
         for (var i = 0; i < brain.Carried.Count; i++)
