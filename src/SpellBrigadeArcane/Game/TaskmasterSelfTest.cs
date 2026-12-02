@@ -673,6 +673,47 @@ internal static class TaskmasterSelfTest
         Check(TaskUpgrades.StoneNow == 0, $"they thaw after {TaskmasterRules.StoneSeconds:0} s ({TaskUpgrades.StoneNow} still stone)");
         var (before, after) = TaskUpgrades.LastTimer2;
         Check(after > before * 1.2f, F($"+25% gives more time ({before:0} -> {after:0} s)"));
+
+        // Stefan 12-02: an exploding enemy killed while stone blew up in the stone texture
+        var spot = Taskmaster.PlayerPosition() ?? Vector3.zero;
+        spot += new Vector3(7f, 0f, 0f);
+        var ticks = Spawn(EnemyType.ExplodingTick, spot, 1.5f, 3);
+        if (ticks.Count == 0) yield break;
+        yield return 0.6f;
+        var stonedBefore = TaskUpgrades.Stoned;
+        TaskUpgrades.StoneWave(spot, Time.unscaledTime);
+        CloseUp(spot, 9f);
+        yield return 0.5f;
+        Check(TaskUpgrades.Stoned > stonedBefore, F($"the exploding ticks turned to stone ({TaskUpgrades.Stoned - stonedBefore})"));
+        Mark($"tick renderers skinned: {StoneSkinReport(ticks)}");
+        Capture("petrified-ticks-stone");
+        foreach (var t in ticks)
+        {
+            var h = t == null ? null : Health(t);
+            if (h != null) TaskUpgrades.Hurt(h, h.CurrentHealth + 50f);
+        }
+
+        yield return 0.15f;
+        Check(TaskUpgrades.StoneNow == 0, F($"dead stone enemies drop the stone skin before their death effect ({TaskUpgrades.StoneNow} still stone)"));
+        Capture("petrified-ticks-explode");
+        yield return 0.35f;
+        Capture("petrified-ticks-explode-2");
+    }
+
+    /// <summary>Which of the enemies' renderers would get the stone skin (body) and which are left alone (effects).</summary>
+    private static string StoneSkinReport(List<Enemy> enemies)
+    {
+        var body = new List<string>();
+        var effect = new List<string>();
+        foreach (var e in enemies)
+        {
+            if (e == null) continue;
+            foreach (var r in e.GetComponentsInChildren<Renderer>(true))
+                (TaskUpgrades.LooksLikeEffect(r) ? effect : body).Add(r.gameObject.name + ":" + (r.sharedMaterial == null || r.sharedMaterial.shader == null ? "?" : r.sharedMaterial.shader.name));
+            break;
+        }
+
+        return $"body [{string.Join(", ", body)}], effects [{string.Join(", ", effect)}]";
     }
 
     private static IEnumerator CleanBody()
@@ -837,5 +878,46 @@ internal static class TaskmasterSelfTest
         Check(TaskFx.BeamCount == 0, "a wrong pillar takes the fence down");
         var (before, after) = TaskUpgrades.LastTimer2;
         Check(after > before * 1.2f, F($"+25% gives more time ({before:0} -> {after:0} s)"));
+
+        // Stefan 12-02: an exploding enemy killed while stone blew up in the stone texture
+        var spot = Taskmaster.PlayerPosition() ?? Vector3.zero;
+        spot += new Vector3(7f, 0f, 0f);
+        var ticks = Spawn(EnemyType.ExplodingTick, spot, 1.5f, 3);
+        if (ticks.Count == 0) yield break;
+        yield return 0.6f;
+        var stonedBefore = TaskUpgrades.Stoned;
+        TaskUpgrades.StoneWave(spot, Time.unscaledTime);
+        CloseUp(spot, 9f);
+        yield return 0.5f;
+        Check(TaskUpgrades.Stoned > stonedBefore, F($"the exploding ticks turned to stone ({TaskUpgrades.Stoned - stonedBefore})"));
+        Mark($"tick renderers skinned: {StoneSkinReport(ticks)}");
+        Capture("petrified-ticks-stone");
+        foreach (var t in ticks)
+        {
+            var h = t == null ? null : Health(t);
+            if (h != null) TaskUpgrades.Hurt(h, h.CurrentHealth + 50f);
+        }
+
+        yield return 0.15f;
+        Check(TaskUpgrades.StoneNow == 0, F($"dead stone enemies drop the stone skin before their death effect ({TaskUpgrades.StoneNow} still stone)"));
+        Capture("petrified-ticks-explode");
+        yield return 0.35f;
+        Capture("petrified-ticks-explode-2");
+    }
+
+    /// <summary>Which of the enemies' renderers would get the stone skin (body) and which are left alone (effects).</summary>
+    private static string StoneSkinReport(List<Enemy> enemies)
+    {
+        var body = new List<string>();
+        var effect = new List<string>();
+        foreach (var e in enemies)
+        {
+            if (e == null) continue;
+            foreach (var r in e.GetComponentsInChildren<Renderer>(true))
+                (TaskUpgrades.LooksLikeEffect(r) ? effect : body).Add(r.gameObject.name + ":" + (r.sharedMaterial == null || r.sharedMaterial.shader == null ? "?" : r.sharedMaterial.shader.name));
+            break;
+        }
+
+        return $"body [{string.Join(", ", body)}], effects [{string.Join(", ", effect)}]";
     }
 }

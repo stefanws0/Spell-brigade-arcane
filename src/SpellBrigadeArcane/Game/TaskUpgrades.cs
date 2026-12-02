@@ -1,6 +1,7 @@
 namespace SpellBrigadeArcane.Game;
 
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using SpellBrigadeArcane.Core;
@@ -751,6 +752,7 @@ internal static class TaskUpgrades
     {
         public FreezeStateHandler? Freeze;
         public Transform? Body;
+        public EnemyHealthContainer? Health;
         public float Until;
         public LineRenderer? Ring;
         public readonly List<(Renderer Renderer, MaterialPropertyBlock Original)> Tinted = new();
@@ -781,9 +783,17 @@ internal static class TaskUpgrades
     {
         var stone = StoneMaterial();
         if (stone == null) return;
-        foreach (var r in enemy.GetComponentsInChildren<Renderer>())
+        // body meshes only: the bodies are skinned, effects (explosions, warnings, glows) are plain meshes or particles
+        var renderers = enemy.GetComponentsInChildren<Renderer>();
+        var skinned = false;
+        foreach (var r in renderers)
+            if (r != null && r.TryCast<SkinnedMeshRenderer>() != null) skinned = true;
+        foreach (var r in renderers)
         {
-            if (r == null || (r.TryCast<MeshRenderer>() == null && r.TryCast<SkinnedMeshRenderer>() == null)) continue;
+            if (r == null) continue;
+            var isSkinned = r.TryCast<SkinnedMeshRenderer>() != null;
+            if (!isSkinned && (skinned || r.TryCast<MeshRenderer>() == null)) continue;
+            if (LooksLikeEffect(r)) continue;
             var original = r.sharedMaterials;
             if (original == null || original.Length == 0) continue;
             var swap = new Il2CppReferenceArray<Material>(original.Length);
@@ -792,6 +802,18 @@ internal static class TaskUpgrades
             held.Swapped.Add((r, original));
         }
     }
+
+    /// <summary>A renderer that is an effect, not the body: by its object's name or its shader.</summary>
+    internal static bool LooksLikeEffect(Renderer r)
+    {
+        var name = r.gameObject.name.ToLowerInvariant();
+        if (EffectWords.Any(name.Contains)) return true;
+        var m = r.sharedMaterial;
+        var shader = m == null || m.shader == null ? "" : m.shader.name.ToLowerInvariant();
+        return EffectWords.Any(shader.Contains) || shader.Contains("particle") || shader.Contains("additive") || shader.Contains("unlit");
+    }
+
+    private static readonly string[] EffectWords = { "explo", "vfx", "fx_", "_fx", "ps_", "indicator", "warning", "danger", "glow", "flash", "aura", "shockwave", "trail" };
 
     private static int _tintMisses;
 
@@ -891,7 +913,7 @@ internal static class TaskUpgrades
             // the statue skin shows it; a puff of the statues' own stone dust marks the moment
             var dust = GameVfx.Play(GameVfx.StoneDust, enemy.transform.position + Vector3.up * 0.3f, 0.7f, 2.5f);
             var ring = dust == null ? TaskFx.Persistent("TaskmasterStone", 25, 0.18f, StoneGrey, true) : null;
-            var hold = new StoneHold { Freeze = freeze, Body = enemy.transform, Until = now + TaskmasterRules.StoneSeconds, Ring = ring };
+            var hold = new StoneHold { Freeze = freeze, Body = enemy.transform, Health = health, Until = now + TaskmasterRules.StoneSeconds, Ring = ring };
             try
             {
                 StoneSkin(enemy, hold);
@@ -918,7 +940,9 @@ internal static class TaskUpgrades
         List<IntPtr>? done = null;
         foreach (var (key, held) in Stone)
         {
-            var alive = held.Body != null && !held.Body.WasCollected && held.Body.gameObject.activeInHierarchy;
+            // Stefan 12-02: a stoned exploding enemy blew up in stone; the skin comes off the moment it dies, before its death effect
+            var alive = held.Body != null && !held.Body.WasCollected && held.Body.gameObject.activeInHierarchy &&
+                        (held.Health == null || held.Health.WasCollected || held.Health.CurrentHealth > 0f);
             if (releaseAll || !alive || now >= held.Until)
             {
                 (done ??= new List<IntPtr>()).Add(key);
