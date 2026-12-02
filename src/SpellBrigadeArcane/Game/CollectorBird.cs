@@ -118,8 +118,11 @@ internal static class CollectorBird
         _bird!.SetActive(true);
 
         var brain = _brain;
-        foreach (var key in new List<int>(brain.Carried))
+        for (var i = brain.Carried.Count - 1; i >= 0; i--)
+        {
+            var key = brain.Carried[i];
             if (!OrbsByKey.ContainsKey(key) && !PotionsByKey.ContainsKey(key)) brain.Lost(key); // collected by a teammate or destroyed
+        }
 
         Dive(brain, owner);
         var dt = Time.deltaTime;
@@ -162,10 +165,38 @@ internal static class CollectorBird
     }
 
     /// <summary>The orbs the bird may fetch this frame: on the map, ready, and not already flying to someone.</summary>
+    /// <summary>Seconds between walks of the game's whole orb list (hundreds to thousands of orbs late in a run).</summary>
+    private const float OrbScanSeconds = 0.1f;
+    private static float _orbScanAt = -1f;
+    private static readonly List<OrbSpot> ScannedSpots = new();
+    private static readonly HashSet<int> SeenOrbs = new();
+    private static readonly List<int> GoneOrbs = new();
+
+    /// <summary>
+    /// The orbs the bird can fetch. Reading every orb costs several calls into the game each, so the whole list is
+    /// walked ten times a second (orbs lie still until something attracts them); in between, the last walk's spots
+    /// are used, minus what the bird has picked up since.
+    /// </summary>
     private static void CollectOrbs()
     {
         Spots.Clear();
         var carried = _brain?.Carried;
+        var real = Time.unscaledTime;
+        if (real - _orbScanAt >= OrbScanSeconds || real < _orbScanAt)
+        {
+            _orbScanAt = real;
+            ScanOrbs(carried);
+        }
+
+        for (var i = 0; i < ScannedSpots.Count; i++)
+            if (carried == null || !carried.Contains(ScannedSpots[i].Key)) Spots.Add(ScannedSpots[i]);
+
+        CollectPotions(carried);
+    }
+
+    private static void ScanOrbs(IReadOnlyList<int>? carried)
+    {
+        ScannedSpots.Clear();
         var all = ExperienceOrb.AllOrbs;
         if (all == null)
         {
@@ -173,7 +204,8 @@ internal static class CollectorBird
             return;
         }
 
-        var seen = new HashSet<int>();
+        var seen = SeenOrbs;
+        seen.Clear();
         for (var i = 0; i < all.Count; i++)
         {
             var orb = all[i];
@@ -185,13 +217,13 @@ internal static class CollectorBird
             if (!isCarried && (!orb.IsReadyToBeAttracted || !orb.IsNotBeingAttracted)) continue;
             seen.Add(key);
             OrbsByKey[key] = orb;
-            if (!isCarried) Spots.Add(new OrbSpot(key, ToNumerics(orb.GetPosition())));
+            if (!isCarried) ScannedSpots.Add(new OrbSpot(key, ToNumerics(orb.GetPosition())));
         }
 
-        foreach (var key in new List<int>(OrbsByKey.Keys))
-            if (!seen.Contains(key)) OrbsByKey.Remove(key);
-
-        CollectPotions(carried);
+        GoneOrbs.Clear();
+        foreach (var key in OrbsByKey.Keys)
+            if (!seen.Contains(key)) GoneOrbs.Add(key);
+        for (var i = 0; i < GoneOrbs.Count; i++) OrbsByKey.Remove(GoneOrbs[i]);
     }
 
     /// <summary>Mastery: health potions on the map are fetched like orbs (the list is refreshed twice a second).</summary>
@@ -622,6 +654,8 @@ internal static class CollectorBird
         _fetched = 0;
         _delivered = 0;
         Spots.Clear();
+        ScannedSpots.Clear();
+        _orbScanAt = -1f;
         OrbsByKey.Clear();
         CarriedOrbs.Clear();
         PotionsByKey.Clear();

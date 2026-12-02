@@ -36,6 +36,10 @@ internal static class BeltHud
     private static FMODUnity.EventReference _drinkSound;
     private static bool _haveSounds;
 
+    private static (float, float, float, float, float, float) _markerShown;
+    private static (float, float, float, float, float, float, float) _safeShown;
+    private static float _popShown = -1f;
+
     public static void Update(float now)
     {
         if (_failed) return;
@@ -68,7 +72,11 @@ internal static class BeltHud
         _slot!.SetActive(true);
         _bottle!.gameObject.SetActive(stored);
         var pop = now < _popUntil ? 1f + 0.5f * (_popUntil - now) / PopSeconds : 1f;
-        _slot.transform.localScale = new Vector3(pop, pop, 1f);
+        if (pop != _popShown)
+        {
+            _popShown = pop;
+            _slot.transform.localScale = new Vector3(pop, pop, 1f);
+        }
 
         var range = _bar!.maxValue - _bar.minValue;
         var t = range > 0f
@@ -83,16 +91,31 @@ internal static class BeltHud
         if (!stored || !leftToRight || _fill == null) return;
 
         // The game's fill spans anchors 0..value with fixed offsets; "threshold" = where its right edge would be at t.
+        // Written only when something moved: setting a RectTransform every frame makes the HUD lay itself out again
+        // every frame.
         var edge = _fill.offsetMax.x;
-        _marker.anchorMin = new Vector2(t, _fill.anchorMin.y);
-        _marker.anchorMax = new Vector2(t, _fill.anchorMax.y);
-        _marker.offsetMin = new Vector2(edge - 2f, _fill.offsetMin.y);
-        _marker.offsetMax = new Vector2(edge + 2f, _fill.offsetMax.y);
+        float aMin = _fill.anchorMin.y, aMax = _fill.anchorMax.y, oMin = _fill.offsetMin.y, oMax = _fill.offsetMax.y;
+        var markerNow = (t, edge, aMin, aMax, oMin, oMax);
+        if (!markerNow.Equals(_markerShown))
+        {
+            _markerShown = markerNow;
+            _marker.anchorMin = new Vector2(t, aMin);
+            _marker.anchorMax = new Vector2(t, aMax);
+            _marker.offsetMin = new Vector2(edge - 2f, oMin);
+            _marker.offsetMax = new Vector2(edge + 2f, oMax);
+        }
+
         if (!showSafe) return;
-        _safe!.anchorMin = new Vector2(t, _fill.anchorMin.y);
-        _safe.anchorMax = new Vector2(value, _fill.anchorMax.y);
-        _safe.offsetMin = new Vector2(edge, _fill.offsetMin.y);
-        _safe.offsetMax = new Vector2(edge, _fill.offsetMax.y);
+        var safeNow = (t, value, edge, aMin, aMax, oMin, oMax);
+        if (!safeNow.Equals(_safeShown))
+        {
+            _safeShown = safeNow;
+            _safe!.anchorMin = new Vector2(t, aMin);
+            _safe.anchorMax = new Vector2(value, aMax);
+            _safe.offsetMin = new Vector2(edge, oMin);
+            _safe.offsetMax = new Vector2(edge, oMax);
+        }
+
         if (_safeEnd != null && _display != null && _display.rightCorner != null)
             _safeEnd.SetActive(_display.rightCorner.activeSelf);
     }
@@ -139,6 +162,9 @@ internal static class BeltHud
 
     private static bool Build()
     {
+        _markerShown = default;
+        _safeShown = default;
+        _popShown = -1f;
         ModLog.StepOnce("belt-hud-find", "BeltHud: first FindObjectOfType PlayerHealthDisplay");
         _display = Object.FindObjectOfType(Il2CppType.Of<PlayerHealthDisplay>())?.TryCast<PlayerHealthDisplay>();
         if (_display == null) return false;
