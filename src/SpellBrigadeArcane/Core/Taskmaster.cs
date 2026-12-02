@@ -89,14 +89,17 @@ public static class TaskmasterRules
     /// <summary>Crab goalkeepers standing around the push zone ...</summary>
     public const int GuardCount = 6;
 
-    /// <summary>... this far outside its edge.</summary>
-    public const float GuardRingOffset = 1.5f;
+    /// <summary>... this far outside its edge (negative: just inside it).</summary>
+    public const float GuardRingOffset = -0.5f;
+
+    /// <summary>Goalkeeper model size (FleshCrab copy).</summary>
+    public const float GuardScale = 1.4f;
 
     /// <summary>A core within this many units of the zone's edge gets kicked in by the nearest goalkeeper.</summary>
     public const float GuardReach = 7f;
 
     /// <summary>A goalkeeper's dash out, kick and walk back, in seconds.</summary>
-    public const float GuardTripSeconds = 1.1f;
+    public const float GuardTripSeconds = 1.6f;
 
     /// <summary>Seconds between two kicks of the same core.</summary>
     public const float KickCooldown = 1.2f;
@@ -176,6 +179,12 @@ public static class TaskmasterRules
     public const float StoneSeconds = 3f;
 
     public static bool InStoneWave(float distance) => distance <= StoneWaveRadius;
+
+    /// <summary>Order spare mistake: the wrong press plays out, then the order comes back after this long (s).</summary>
+    public const float SpareRestoreDelay = 1.2f;
+
+    /// <summary>Altar lure pulls enemies this far into the altar's area (share of its radius).</summary>
+    public const float LureInnerShare = 0.35f;
 
     // --- Herding pen (ported from the Llama Pen mod) ------------------------------------------------------------------
 

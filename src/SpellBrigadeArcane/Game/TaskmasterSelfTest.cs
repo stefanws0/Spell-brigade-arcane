@@ -333,7 +333,8 @@ internal static class TaskmasterSelfTest
         yield return 0.25f;
         var travel = KnockTravel();
         Check(TaskUpgrades.Lures > lures && TaskUpgrades.Lured > 0, $"the altar lured enemies ({TaskUpgrades.Lured} pulls)");
-        Check(travel > 5f, F($"lured enemies were pulled toward the altar ({travel:0.#} units inward, mean distance {before:0.#} -> {MeanDistance(enemies, center):0.#})"));
+        var afterLure = MeanDistance(enemies, center);
+        Check(before - afterLure > 3f, F($"lured enemies were pulled toward the altar (mean distance {before:0.#} -> {afterLure:0.#}, knock travel {travel:0.#})"));
 
         // levels: kill one on the altar, the sacrifice counts 1.25x
         var progress = sacrifice!.progress.Value;
@@ -599,9 +600,6 @@ internal static class TaskmasterSelfTest
         return (-1, -1);
     }
 
-    private static void OrderSpareMarker(OrderObjective order, int index) =>
-        TaskFx.Ring(order.interactableObjects[index].transform.position, 0.5f, 4f, 0.9f, TaskFx.Gold, 0.3f);
-
     private static IEnumerator OrderBody()
     {
         var order = Manager<OrderObjective>();
@@ -623,40 +621,52 @@ internal static class TaskmasterSelfTest
         Check(TaskUpgrades.Zaps > zaps, $"the fence zapped enemies on it ({TaskUpgrades.Zaps})");
 
         // spare mistake: the first wrong pillar is forgiven, the second resets as usual
-        Check(OrderSpareHook.Installed, "spare-mistake patch installed");
-        var forgiven = OrderSpareHook.Forgiven;
-        for (var press = 0; press < 10 && OrderSpareHook.Forgiven == forgiven && !order!.isDespawning; press++)
+        var forgiven = OrderSpare.Forgiven;
+        var wrongs = OrderSpare.Wrongs;
+        var rotate = 0;
+        for (var press = 0; press < 16 && OrderSpare.Forgiven == forgiven && !order!.isDespawning; press++)
         {
             var (seq, expected) = OrderNext(order);
-            var pick = expected < 0 ? press % pillars.Count : (expected + 1) % pillars.Count;
-            Mark($"press pillar {pick} at step {seq} (expected {expected})");
+            int pick;
+            if (seq >= 1 && expected >= 0) pick = (expected + 1) % pillars.Count; // known wrong press with progress to lose
+            else if (expected >= 0) pick = expected; // make progress first
+            else pick = rotate++ % pillars.Count; // the game decides
+            var progress = order.completionTracker == null ? -1f : order.completionTracker.CurrentProgress;
+            Mark(F($"press pillar {pick} at step {seq} (expected {expected}, progress {progress:0.##})"));
             order.OnInteract(pillars[pick]);
-            yield return 1.5f;
-            if (OrderSpareHook.Forgiven > forgiven)
+            yield return 0.5f;
+            if (OrderSpare.Wrongs > wrongs && OrderSpare.Forgiven == forgiven)
             {
-                CloseUp(pillars[pick].transform.position, 7f);
-                OrderSpareMarker(order, pick);
+                // the wrong press is playing out; the spare puts the order back shortly
+                yield return WaitFor(() => OrderSpare.Forgiven > forgiven, TaskmasterRules.SpareRestoreDelay + 3f);
+                yield return 0.15f;
+                CloseUp(pillars[pick].transform.position, 9f);
                 yield return 0.1f;
                 Capture("order-spare");
                 yield return 0.3f;
                 var (seqAfter, _) = OrderNext(order);
+                var progressAfter = order.completionTracker == null ? -1f : order.completionTracker.CurrentProgress;
                 Check(seqAfter == seq, $"the forgiven press kept the order at step {seq} (now {seqAfter})");
-                Check(TaskUpgrades.FenceLinks > 0, $"the fence stays up after the forgiven press ({TaskUpgrades.FenceLinks} link)");
+                Check(Math.Abs(progressAfter - progress) < 0.01f, F($"the progress bar is back ({progress:0.##} -> {progressAfter:0.##})"));
+                break;
             }
+
+            yield return 1f;
         }
 
-        if (Check(OrderSpareHook.Forgiven > forgiven, $"one wrong pillar was forgiven ({OrderSpareHook.Forgiven})"))
+        if (Check(OrderSpare.Forgiven > forgiven, $"one wrong pillar was forgiven ({OrderSpare.Forgiven}, {OrderSpare.Wrongs} wrong)"))
         {
-            var wrongs = OrderSpareHook.Wrongs;
-            for (var press = 0; press < 10 && OrderSpareHook.Wrongs == wrongs && !order!.isDespawning; press++)
+            var wrongNow = OrderSpare.Wrongs;
+            for (var press = 0; press < 16 && OrderSpare.Wrongs == wrongNow && !order!.isDespawning; press++)
             {
-                var (_, expected) = OrderNext(order);
-                var pick = expected < 0 ? press % pillars.Count : (expected + 1) % pillars.Count;
+                var (seq, expected) = OrderNext(order);
+                var pick = seq >= 1 && expected >= 0 ? (expected + 1) % pillars.Count : expected >= 0 ? expected : rotate++ % pillars.Count;
                 order.OnInteract(pillars[pick]);
                 yield return 1.5f;
             }
 
-            Check(OrderSpareHook.Wrongs > wrongs && OrderSpareHook.Forgiven == forgiven + 1, $"the second wrong pillar is not forgiven ({OrderSpareHook.Forgiven} forgiven, {OrderSpareHook.Wrongs} wrong)");
+            yield return TaskmasterRules.SpareRestoreDelay + 0.5f;
+            Check(OrderSpare.Wrongs > wrongNow && OrderSpare.Forgiven == forgiven + 1, $"the second wrong pillar is not forgiven ({OrderSpare.Forgiven} forgiven, {OrderSpare.Wrongs} wrong)");
         }
 
         TaskUpgrades.PillarWrong();

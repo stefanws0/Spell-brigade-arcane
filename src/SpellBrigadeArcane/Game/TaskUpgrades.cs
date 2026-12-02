@@ -60,7 +60,7 @@ internal static class TaskUpgrades
         Guards.Clear();
         Biters.Clear();
         OrderStates.Clear();
-        OrderSpareHook.Clear();
+        OrderSpare.Clear();
         Fence.Clear();
         TaskFx.ClearBeams();
         foreach (var splash in Splashes) if (splash != null) Object.Destroy(splash);
@@ -283,7 +283,7 @@ internal static class TaskUpgrades
         {
             var a = i * MathF.PI * 2f / TaskmasterRules.GuardCount;
             var post = new Vector3(zone.x + MathF.Cos(a) * ring, zone.y, zone.z + MathF.Sin(a) * ring);
-            var model = TaskFx.Creature(EnemyType.Crabling, "TaskmasterGoalkeeper", 0.8f);
+            var model = TaskFx.Creature(EnemyType.FleshCrab, "TaskmasterGoalkeeper", TaskmasterRules.GuardScale);
             if (model != null) Helpers.Add(model);
             Guards.Add(new Guard { Model = model, Post = post, From = post, To = post });
         }
@@ -422,7 +422,7 @@ internal static class TaskUpgrades
         _lastProgress = progress;
         if (!Taskmaster.On(TaskUpgrade.Sacrifice) || !Cool.TryUse(1, now, TaskmasterRules.LureInterval)) return;
         var center = altar.transform.position;
-        var inner = Math.Max(1.5f, altar.radius * 0.8f);
+        var inner = Math.Max(1.2f, altar.radius * TaskmasterRules.LureInnerShare);
         Lures++;
         var tint = AltarColour(altar);
         TaskFx.Ring(center, TaskmasterRules.LureRadius, inner, 0.9f, tint, 0.45f);
@@ -449,9 +449,22 @@ internal static class TaskUpgrades
         if (_altarColour != null) return _altarColour.Value;
         var picked = new Color(1f, 0.35f, 0.2f, 1f);
         var from = "default red-orange";
+        var visual = altar.progressVisual;
+        if (visual != null)
+        {
+            var c = visual.color;
+            Color.RGBToHSV(c, out _, out var sat, out var val);
+            if (sat >= 0.3f && val >= 0.25f)
+            {
+                picked = new Color(c.r / Math.Max(c.maxColorComponent, 0.001f), c.g / Math.Max(c.maxColorComponent, 0.001f), c.b / Math.Max(c.maxColorComponent, 0.001f), 1f);
+                from = "the progress ring";
+                goto found;
+            }
+        }
+
         foreach (var r in altar.GetComponentsInChildren<Renderer>(true))
         {
-            if (r == null) continue;
+            if (r == null || r.TryCast<ParticleSystemRenderer>() != null) continue;
             foreach (var m in r.sharedMaterials)
             {
                 if (m == null) continue;
@@ -652,7 +665,38 @@ internal static class TaskUpgrades
         public Transform? Body;
         public float Until;
         public LineRenderer? Ring;
+        public readonly List<(Renderer Renderer, MaterialPropertyBlock Original)> Tinted = new();
     }
+
+    private static readonly string[] TintProps = { "_BaseColor", "_Color", "_MainColor", "_TintColor" };
+
+    /// <summary>Greys the enemy's renderers through property blocks (the originals are kept to put back).</summary>
+    private static void StoneTint(Enemy enemy, StoneHold held)
+    {
+        foreach (var r in enemy.GetComponentsInChildren<Renderer>())
+        {
+            if (r == null || r.TryCast<ParticleSystemRenderer>() != null || r.TryCast<LineRenderer>() != null) continue;
+            var original = new MaterialPropertyBlock();
+            r.GetPropertyBlock(original);
+            var block = new MaterialPropertyBlock();
+            r.GetPropertyBlock(block);
+            var any = false;
+            var m = r.sharedMaterial;
+            foreach (var prop in TintProps)
+            {
+                if (m == null || !m.HasProperty(prop)) continue;
+                block.SetColor(prop, StoneTintColour);
+                any = true;
+            }
+
+            if (m != null && m.HasProperty("_EmissionColor")) block.SetColor("_EmissionColor", Color.black);
+            if (!any) continue;
+            r.SetPropertyBlock(block);
+            held.Tinted.Add((r, original));
+        }
+    }
+
+    private static readonly Color StoneTintColour = new(0.62f, 0.6f, 0.56f, 1f);
 
     private static void Petrified(PetrifiedEnemiesObjectiveManager? statues, float now)
     {
@@ -705,7 +749,18 @@ internal static class TaskUpgrades
             if (freeze == null) continue;
             freeze.AddFreezeStack(StoneSource);
             var ring = TaskFx.Persistent("TaskmasterStone", 25, 0.18f, StoneGrey, true);
-            Stone[key] = new StoneHold { Freeze = freeze, Body = enemy.transform, Until = now + TaskmasterRules.StoneSeconds, Ring = ring };
+            var hold = new StoneHold { Freeze = freeze, Body = enemy.transform, Until = now + TaskmasterRules.StoneSeconds, Ring = ring };
+            try
+            {
+                StoneTint(enemy, hold);
+            }
+            catch (Exception ex)
+            {
+                ModLog.ErrorThrottled("taskmaster-stone-tint", ex, now);
+            }
+
+            if (Stoned < 3) ModLog.Info($"Taskmaster: stone tint on {hold.Tinted.Count} renderer(s) of a {enemy.EnemyType}.");
+            Stone[key] = hold;
             hit++;
             Stoned++;
         }
@@ -741,6 +796,18 @@ internal static class TaskUpgrades
             catch
             {
                 // enemy already gone
+            }
+
+            foreach (var (r, original) in held.Tinted)
+            {
+                try
+                {
+                    if (r != null && !r.WasCollected) r.SetPropertyBlock(original);
+                }
+                catch
+                {
+                    // renderer gone
+                }
             }
 
             if (held.Ring != null) Object.Destroy(held.Ring.gameObject);
@@ -850,7 +917,6 @@ internal static class TaskUpgrades
         if (order == null || order.isDespawning) return;
         LongerTimer(order.endTimer, "Order");
         if (!Taskmaster.On(TaskUpgrade.Order)) return;
-        OrderSpareHook.EnsureInstalled();
         var pillars = order.interactableObjects;
         if (pillars == null) return;
         for (var i = 0; i < pillars.Count; i++)
@@ -862,9 +928,10 @@ internal static class TaskUpgrades
             OrderStates[i] = state;
             if (state == before) continue;
             if (state == (int)OrderObjectiveInteractableState.Correct) PillarCorrect(order, i);
-            else if (state == (int)OrderObjectiveInteractableState.Incorrect && Time.unscaledTime - OrderSpareHook.LastForgivenAt > 3f) PillarWrong();
+            else if (state == (int)OrderObjectiveInteractableState.Incorrect && Time.unscaledTime - OrderSpare.LastForgivenAt > 3f) PillarWrong();
         }
 
+        OrderSpare.Watch(order, now);
         if (Fence.LinkCount == 0 || !Cool.TryUse(4, now, TaskmasterRules.ZapInterval)) return;
         foreach (var (from, to) in Fence.Links())
         {
@@ -909,6 +976,23 @@ internal static class TaskUpgrades
     }
 
     public static int FenceLinks => Fence.LinkCount;
+
+    public static IReadOnlyList<int> FencePillars => Fence.Pillars;
+
+    /// <summary>Spare mistake: the fence and the lit pillars come back as they were before the wrong press.</summary>
+    public static void RestoreFence(OrderObjective order, List<int> fence, List<int> lit)
+    {
+        foreach (var i in lit) OrderStates[i] = (int)OrderObjectiveInteractableState.Correct;
+        Fence.Clear();
+        TaskFx.ClearBeams();
+        foreach (var i in fence) Fence.Correct(i);
+        var pillars = order.interactableObjects;
+        foreach (var (from, to) in Fence.Links())
+        {
+            if (pillars == null || from >= pillars.Count || to >= pillars.Count || pillars[from] == null || pillars[to] == null) continue;
+            TaskFx.Beam(pillars[from].transform.position, pillars[to].transform.position);
+        }
+    }
 
     // ================================================================================================================
     // shared helpers

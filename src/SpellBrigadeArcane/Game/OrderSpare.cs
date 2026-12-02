@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using SpellBrigadeArcane.Core;
+using UnityEngine;
+
+namespace SpellBrigadeArcane.Game;
+
+/// <summary>
+/// Taskmaster Order upgrade, spare mistake (Stefan 12-02): the first wrong pillar of each Order event is forgiven.
+/// Watched every frame on the host: while the order has progress, its state is noted (the determiner's step and
+/// order, the progress bar, which pillars are lit, the lightning fence). When a wrong pillar drops the progress, the
+/// game's own reset plays out and a moment later everything is put back. No game code is patched.
+/// </summary>
+internal static class OrderSpare
+{
+    private sealed class Snapshot
+    {
+        public int Seq;
+        public readonly List<int> Order = new();
+        public int BadLuck;
+        public float Progress;
+        public readonly List<int> Lit = new();
+        public readonly List<int> Fence = new();
+    }
+
+    private static Snapshot? _last;
+    private static Snapshot? _pending;
+    private static float _restoreAt;
+    private static readonly HashSet<int> Spent = new();
+    private static int _objective;
+
+    /// <summary>Self-test: forgiven wrong pillars, wrong pillars seen (progress drops), when the last one was forgiven.</summary>
+    public static int Forgiven;
+    public static int Wrongs;
+    public static float LastForgivenAt = -100f;
+
+    public static void Clear()
+    {
+        _last = null;
+        _pending = null;
+        Spent.Clear();
+    }
+
+    public static void Watch(OrderObjective order, float now)
+    {
+        var id = order.GetInstanceID();
+        if (id != _objective)
+        {
+            _objective = id;
+            _last = null;
+            _pending = null;
+        }
+
+        if (_pending != null)
+        {
+            if (now >= _restoreAt) Restore(order, _pending);
+            return;
+        }
+
+        var tracker = order.completionTracker;
+        if (tracker == null || order.currentOrderDeterminer == null) return;
+        var progress = tracker.CurrentProgress;
+        if (_last != null && progress < _last.Progress - 0.01f && !tracker.IsCompleted())
+        {
+            Wrongs++;
+            if (!Spent.Contains(id) && _last.Progress > 0f)
+            {
+                Spent.Add(id);
+                _pending = _last;
+                _restoreAt = now + TaskmasterRules.SpareRestoreDelay;
+                LastForgivenAt = Time.unscaledTime;
+                ModLog.Info(FormattableString.Invariant($"Taskmaster: wrong pillar at progress {_last.Progress:0.##} (step {_last.Seq}); the spare mistake puts it back in {TaskmasterRules.SpareRestoreDelay:0.#} s."));
+                _last = null;
+                return;
+            }
+
+            ModLog.Info("Taskmaster: wrong pillar, no spare mistake left; the order resets as usual.");
+        }
+
+        _last = Take(order, progress);
+    }
+
+    private static Snapshot? Take(OrderObjective order, float progress)
+    {
+        var shot = new Snapshot { Progress = progress };
+        var determiner = order.currentOrderDeterminer;
+        var simon = determiner.TryCast<SimonSaysOrderDeterminer>();
+        var random = simon == null ? determiner.TryCast<RandomOrderDeterminer>() : null;
+        if (simon != null)
+        {
+            shot.Seq = simon.sequencePosition;
+            Copy(simon.determinedOrder, shot.Order);
+        }
+        else if (random != null)
+        {
+            shot.Seq = random.sequencePosition;
+            shot.BadLuck = random.badLuck;
+            Copy(random.correctOrder, shot.Order);
+        }
+        else return null;
+
+        var pillars = order.interactableObjects;
+        for (var i = 0; pillars != null && i < pillars.Count; i++)
+            if (pillars[i] != null && pillars[i].state == OrderObjectiveInteractableState.Correct) shot.Lit.Add(i);
+        shot.Fence.AddRange(TaskUpgrades.FencePillars);
+        return shot;
+    }
+
+    private static void Restore(OrderObjective order, Snapshot shot)
+    {
+        _pending = null;
+        try
+        {
+            var determiner = order.currentOrderDeterminer;
+            var simon = determiner?.TryCast<SimonSaysOrderDeterminer>();
+            var random = simon == null ? determiner?.TryCast<RandomOrderDeterminer>() : null;
+            if (simon != null)
+            {
+                simon.sequencePosition = shot.Seq;
+                Paste(shot.Order, simon.determinedOrder);
+            }
+            else if (random != null)
+            {
+                random.sequencePosition = shot.Seq;
+                random.badLuck = shot.BadLuck;
+                Paste(shot.Order, random.correctOrder);
+            }
+
+            order.UpdateCompletionRpc((int)Math.Round(shot.Progress));
+            var pillars = order.interactableObjects;
+            foreach (var i in shot.Lit)
+            {
+                if (pillars == null || i >= pillars.Count || pillars[i] == null) continue;
+                pillars[i].SetStateRpc(OrderObjectiveInteractableState.Correct, false);
+                var at = pillars[i].transform.position;
+                TaskFx.Ring(at, 0.5f, 4f, 0.9f, TaskFx.Gold, 0.3f);
+                TaskFx.Ring(at, 0.4f, 2.5f, 0.6f, Color.white, 0.2f);
+            }
+
+            TaskUpgrades.RestoreFence(order, shot.Fence, shot.Lit);
+            Forgiven++;
+            var now = order.completionTracker == null ? -1f : order.completionTracker.CurrentProgress;
+            ModLog.Info(FormattableString.Invariant($"Taskmaster: wrong pillar forgiven (spare mistake used): step {shot.Seq}, progress {now:0.##} (was {shot.Progress:0.##}), {shot.Lit.Count} pillar(s) lit again, fence {shot.Fence.Count} pillar(s)."));
+            _last = Take(order, order.completionTracker == null ? shot.Progress : order.completionTracker.CurrentProgress);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("taskmaster-order-spare", ex, Time.unscaledTime);
+        }
+    }
+
+    private static void Copy(Il2CppSystem.Collections.Generic.List<int>? from, List<int> to)
+    {
+        if (from == null) return;
+        for (var i = 0; i < from.Count; i++) to.Add(from[i]);
+    }
+
+    private static void Paste(List<int> from, Il2CppSystem.Collections.Generic.List<int>? to)
+    {
+        if (to == null) return;
+        to.Clear();
+        foreach (var v in from) to.Add(v);
+    }
+}
