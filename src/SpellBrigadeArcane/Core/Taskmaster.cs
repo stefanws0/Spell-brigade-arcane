@@ -128,7 +128,7 @@ public static class TaskmasterRules
     public const float SnifferSpeed = 9f;
 
     /// <summary>The sniffer stops this far from the item (so the item stays visible) and waits.</summary>
-    public const float SnifferWaitDistance = 1.4f;
+    public const float SnifferWaitDistance = 2.6f;
 
     // --- Hunt: everyone's enemy -------------------------------------------------------------------------------------
 

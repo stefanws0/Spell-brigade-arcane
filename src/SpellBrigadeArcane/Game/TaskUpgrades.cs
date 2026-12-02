@@ -246,6 +246,7 @@ internal static class TaskUpgrades
             {
                 var body = Taskmaster.Identity?.currentGameplayPlayer;
                 var pusher = body == null ? null : body.GetComponent<GameplayPlayer>();
+                if (pusher != null) core.SetLastPusherId(pusher); // needed: without it the kick barely moves the core (round 4)
                 core.PlayPushFeedbackRpc();
             }
             catch (Exception ex)
@@ -416,7 +417,7 @@ internal static class TaskUpgrades
 
         if (_sniffer == null)
         {
-            _sniffer = TaskFx.Creature(EnemyType.Crabling, "TaskmasterSniffer", 0.6f);
+            _sniffer = TaskFx.Creature(EnemyType.Crabling, "TaskmasterSniffer", 0.8f);
             if (_sniffer == null) return;
             Helpers.Add(_sniffer);
             _sniffer.transform.position = player.Value + new Vector3(1.5f, 0f, 0f);
@@ -432,10 +433,10 @@ internal static class TaskUpgrades
         var step = waiting ? 0f : Math.Min(distance - stopAt, TaskmasterRules.SnifferSpeed * dt);
         var next = from + new Vector3(dx, 0f, dz) * step;
         var hop = waiting ? 0.12f * Math.Abs(MathF.Sin(now * 5f)) : 0.15f * Math.Abs(MathF.Sin(now * 14f));
-        next.y = goal.y + hop;
+        next.y = player.Value.y + hop; // on the ground: items float above it
         _sniffer.transform.position = next;
         if (dx != 0f || dz != 0f) _sniffer.transform.rotation = Quaternion.LookRotation(waiting ? new Vector3(goal.x - next.x, 0f, goal.z - next.z) + new Vector3(dx, 0f, dz) * 0.01f : new Vector3(dx, 0f, dz));
-        if (waiting && target != null && Cool.TryUse(7, now, 1.2f)) TaskFx.Ring(goal, 0.3f, 1.6f, 0.7f, TaskFx.Gold, 0.15f);
+        if (waiting && target != null && Cool.TryUse(7, now, 1.2f)) TaskFx.Ring(new Vector3(next.x, player.Value.y, next.z), 0.3f, 1.4f, 0.7f, TaskFx.Gold, 0.15f);
     }
 
     /// <summary>Sniffer position (self-test).</summary>
@@ -456,26 +457,38 @@ internal static class TaskUpgrades
         if (_markRing == null)
         {
             _markRing = TaskFx.Persistent("TaskmasterTraitorRing", 48, 0.25f, TaskFx.Blood, true);
-            _markBeam = TaskFx.Persistent("TaskmasterTraitorBeacon", 2, 0.35f, TaskFx.Blood, false);
+            _markBeam = TaskFx.Persistent("TaskmasterTraitorHalo", 32, 0.3f, TaskFx.Blood, true);
             if (_markRing != null) Helpers.Add(_markRing.gameObject);
-            if (_markBeam != null)
-            {
-                Helpers.Add(_markBeam.gameObject);
-                _markBeam.endColor = new Color(1f, 0.25f, 0.2f, 0f);
-            }
+            if (_markBeam != null) Helpers.Add(_markBeam.gameObject);
 
             ModLog.Info("Taskmaster: the hunt target is marked as everyone's enemy.");
         }
 
-        if (_markRing != null) TaskFx.Circle(_markRing, center + Vector3.up * 0.4f, 2.2f + 0.25f * MathF.Sin(now * 6f));
-        if (_markBeam != null)
-        {
-            _markBeam.SetPosition(0, center + Vector3.up * 2.5f);
-            _markBeam.SetPosition(1, center + Vector3.up * 9f);
-        }
+        // sized to the target (the big hunt target is ~3x a normal one): a pulsing ring around it and a halo above it
+        var size = _huntSize;
+        if (_markRing != null) TaskFx.Circle(_markRing, center + Vector3.up * 0.3f, size * (1.15f + 0.1f * MathF.Sin(now * 6f)));
+        if (_markBeam != null) TaskFx.Circle(_markBeam, center + Vector3.up * (size * 1.6f + 1f), Math.Max(0.8f, size * 0.45f));
     }
 
     public static bool TraitorMarked => _markRing != null;
+
+    private static float _huntSize = 2f;
+
+    /// <summary>The hunt target's ground radius from its renderers (once per target), at least 1.5.</summary>
+    private static void MeasureHunt(HuntTarget target)
+    {
+        if (TraitorMarked) return;
+        var radius = 1.5f;
+        foreach (var r in target.GetComponentsInChildren<Renderer>())
+        {
+            if (r == null || !r.enabled) continue;
+            var e = r.bounds.extents;
+            radius = Math.Max(radius, Math.Max(e.x, e.z));
+        }
+
+        _huntSize = Math.Min(radius, 8f);
+        ModLog.Info(FormattableString.Invariant($"Taskmaster: hunt target radius {_huntSize:0.#}."));
+    }
 
     /// <summary>The hunt target's health during a Hunt objective (TaskmasterHook scales the owner's hits on it).</summary>
     public static EnemyHealthContainer? HuntHealth { get; private set; }
@@ -488,6 +501,7 @@ internal static class TaskUpgrades
         if (target == null || !Taskmaster.On(TaskUpgrade.Hunt)) return;
         if (target == null || health == null || health.CurrentHealth <= 0f) return;
         var center = target.transform.position;
+        MeasureHunt(target);
         TraitorMarker(center, now);
         if (!Cool.TryUse(2, now, 0.25f)) return;
 

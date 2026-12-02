@@ -29,6 +29,7 @@ internal static class TaskmasterSelfTest
             Step("Sacrifice: altar lure", 915, () => Run(TaskUpgrade.Sacrifice, SacrificeBody));
             Step("Herding: pen and faster llamas", 925, () => Run(TaskUpgrade.Herding, HerdingBody));
             Step("Push: crab kickers", 935, () => Run(TaskUpgrade.Push, PushBody));
+            Step("Push without Taskmaster (error check)", 940, PlainPush);
             Step("Collect: treasure sniffer", 945, () => Run(TaskUpgrade.Collect, CollectBody));
             Step("Hunt: everyone's enemy", 955, () => Run(TaskUpgrade.Hunt, HuntBody));
             Step("Petrified: medusa touch", 965, () => Run(TaskUpgrade.Petrified, PetrifiedBody));
@@ -398,6 +399,23 @@ internal static class TaskmasterSelfTest
         Check(TaskUpgrades.Kicks > kicks, $"crabs kicked a core ({TaskUpgrades.Kicks})");
         Check(after < before - 0.5f, F($"the core moved toward the zone ({before:0.#} -> {after:0.#})"));
         Check(TaskFx.Made > 0, $"crab models made ({TaskFx.Made} effects so far)");
+    }
+
+    /// <summary>A Push objective with Taskmaster fully off, ended the same way: does the game's own Push end log an error too?</summary>
+    private static IEnumerator PlainPush()
+    {
+        if (EndObjective()) yield return 5f;
+        Taskmaster.Switches.Clear();
+        Taskmaster.ProgressOverride = 0f;
+        var director = ObjectiveDirector.Instance;
+        var until = Time.realtimeSinceStartup + 20f;
+        while (director != null && director.ActiveObjective != null && Time.realtimeSinceStartup < until) yield return 1f;
+        var started = director == null ? null : director.StartObjective(Objective.Push);
+        Mark(started == null ? "plain Push didn't start" : "plain Push started (Taskmaster off); ending it in 3 s - watch LogOutput.log for an error right after");
+        yield return 3f;
+        EndObjective();
+        yield return 5f;
+        Taskmaster.ProgressOverride = 25f;
     }
 
     private static IEnumerator CollectBody()
