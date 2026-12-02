@@ -9,7 +9,7 @@
   - Herding: charmed llamas follow 1.5x as fast and stay in the pen once they reach it (left to the Llama Pen mod when that is installed).
   - Push, crab goalkeepers: six crabs stand around the zone; when a core comes near it, the nearest one dashes out and kicks it in.
   - Collect, friendly mushrooms: the shy mushrooms that run away come to you instead, and spawn three times as often.
-  - Hunt, everyone's enemy: the hunt target gets a red ring, and enemies near it are pulled in and bite it (never below 35% Health, so the kill stays yours).
+  - Hunt, golden frenzy: the hunt target gets a ring, and killing it gives you 15 s of +40% fire rate and +25% move speed, shown as a gold circle under you (every player with the upgrade gets it in co-op).
   - Petrified Enemies, stone wave: every statue you smash sends out a ring (7 m) that turns nearby enemies to stone for 3 s (bosses are immune).
   - Clean, paint with spells: your hits inside the sludge zone clean a splash of sludge.
   - Order, lightning fence + spare mistake: correct pillars are linked by lightning that zaps enemies, and the first wrong pillar of each Order event is forgiven (gold flash, the order keeps its progress and the fence stays). A second wrong pillar resets as usual and takes the fence down.

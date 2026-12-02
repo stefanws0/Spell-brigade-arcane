@@ -79,6 +79,7 @@ internal static class Taskmaster
     public static void Update(float now)
     {
         TaskFx.Update();
+        Frenzy.Update(now); // outlives the Hunt objective
         StartPending();
         var identity = MissionBonuses.Identity;
         if (identity == null)

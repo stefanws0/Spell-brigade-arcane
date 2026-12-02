@@ -46,7 +46,7 @@ public static class TaskmasterRules
         TaskUpgrade.Sacrifice => "Altar lure",
         TaskUpgrade.Collect => "Friendly mushrooms",
         TaskUpgrade.Nest => "Traitor nest",
-        TaskUpgrade.Hunt => "Everyone's enemy",
+        TaskUpgrade.Hunt => "Golden frenzy",
         TaskUpgrade.Petrified => "Stone wave",
         TaskUpgrade.Clean => "Paint with spells",
         TaskUpgrade.Order => "Lightning fence + spare mistake",
@@ -145,7 +145,19 @@ public static class TaskmasterRules
     /// <summary>The sniffer stops this far from the item (so the item stays visible) and waits.</summary>
     public const float SnifferWaitDistance = 2.6f;
 
-    // --- Hunt: everyone's enemy -------------------------------------------------------------------------------------
+    // --- Hunt: golden frenzy (Stefan 12-02, replaces "everyone's enemy") ------------------------------------------
+
+    /// <summary>Killing the golden hunt target gives the wizard this long of ...</summary>
+    public const float FrenzySeconds = 15f;
+
+    /// <summary>... this much more fire rate (%) ...</summary>
+    public const float FrenzyFireRatePercent = 40f;
+
+    /// <summary>... and this much more move speed (%), shown as a gold circle this wide under the wizard.</summary>
+    public const float FrenzyMovePercent = 25f;
+    public const float FrenzyAuraRadius = 1.6f;
+
+    // old "everyone's enemy" bite rules, kept for reference and tests
 
     public const float HuntRadius = 14f;
     public const int HuntMaxBiters = 8;

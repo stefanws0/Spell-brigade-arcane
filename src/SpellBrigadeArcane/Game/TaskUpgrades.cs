@@ -115,7 +115,7 @@ internal static class TaskUpgrades
             case TaskUpgrade.Collect:
                 Collect(objective.TryCast<CollectObjectiveManager>(), now, dt);
                 break;
-            case TaskUpgrade.Hunt when host:
+            case TaskUpgrade.Hunt: // every PC: each gives its own wizard the frenzy
                 Hunt(objective.TryCast<HuntTargetObjective>(), now, dt);
                 break;
             case TaskUpgrade.Petrified when host:
@@ -702,48 +702,34 @@ internal static class TaskUpgrades
     /// <summary>The hunt target's health during a Hunt objective (TaskmasterHook scales the owner's hits on it).</summary>
     public static EnemyHealthContainer? HuntHealth { get; private set; }
 
+    private static IntPtr _frenzyFor;
+
+    /// <summary>Self-test: the hunt target died with the upgrade on, so the frenzy started.</summary>
+    public static int HuntKills;
+
     private static void Hunt(HuntTargetObjective? hunt, float now, float dt)
     {
-        var target = hunt == null || hunt.isDespawning ? null : hunt.currentHuntTarget;
+        var target = hunt == null ? null : hunt.currentHuntTarget;
         var health = target == null ? null : target.HealthContainer;
         HuntHealth = health;
-        if (target == null || !Taskmaster.On(TaskUpgrade.Hunt)) return;
-        if (target == null || health == null || health.CurrentHealth <= 0f) return;
+        if (target == null || health == null || !Taskmaster.On(TaskUpgrade.Hunt)) return;
+
+        // golden frenzy: the kill (the dead target lingers through its despawn, so a poll sees it on every PC)
+        if (health.CurrentHealth <= 0f)
+        {
+            if (target.Pointer == _frenzyFor) return;
+            _frenzyFor = target.Pointer;
+            HuntKills++;
+            Frenzy.Start(now);
+            if (_markCircle != null) Object.Destroy(_markCircle);
+            _markCircle = null;
+            return;
+        }
+
+        if (hunt!.isDespawning) return;
         var center = target.transform.position;
         MeasureHunt(target);
         TraitorMarker(center, now);
-        if (!Cool.TryUse(2, now, 0.25f)) return;
-
-        var near = EnemiesNear(center, TaskmasterRules.HuntRadius);
-        near.Sort((a, b) => a.Distance.CompareTo(b.Distance));
-        var biting = 0;
-        var count = 0;
-        foreach (var (enemy, _, distance) in near)
-        {
-            if (count++ >= TaskmasterRules.HuntMaxBiters) break;
-            if (enemy.Pointer == target.Pointer) continue;
-            Biters.Add(enemy.GetInstanceID());
-            if (distance <= TaskmasterRules.BiteRange)
-            {
-                biting++;
-                continue;
-            }
-
-            var p = enemy.transform.position;
-            var (dx, dz) = TaskmasterRules.Direction(p.x, p.z, center.x, center.z);
-            Knock(enemy, new Vector3(dx, 0f, dz), TaskmasterRules.HuntPullSpeed, 0.25f);
-        }
-
-        // bites land as distinct chomps (each one flashes the target white, so not every frame)
-        if (biting == 0 || !Cool.TryUse(12, now, TaskmasterRules.BiteInterval)) return;
-        var damage = TaskmasterRules.BiteDamage(health.MaxHealth, biting, TaskmasterRules.BiteInterval);
-        damage = Math.Min(damage, health.CurrentHealth - health.MaxHealth * TaskmasterRules.BiteFloor); // the kill stays the players'
-        if (!(damage > 0f)) return;
-        Hurt(health, damage);
-        Bites += biting;
-        BiteDamage += damage;
-        if (Cool.TryUse(3, now, 0.75f) && GameVfx.Play(GameVfx.Burst, center, 2.4f, 1.2f, TaskFx.Blood) == null) TaskFx.Ring(center, 0.6f, 2.4f, 0.4f, TaskFx.Blood, 0.2f);
-        if (Bites <= 3) ModLog.Info(FormattableString.Invariant($"Taskmaster: {biting} enemy(ies) biting the traitor ({damage:0.#} this tick)."));
     }
 
     // ================================================================================================================

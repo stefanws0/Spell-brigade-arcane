@@ -31,7 +31,7 @@ internal static class TaskmasterSelfTest
             Step("Push: crab kickers", 935, () => Run(TaskUpgrade.Push, PushBody));
             Step("Push without Taskmaster (error check)", 940, PlainPush);
             Step("Collect: treasure sniffer", 945, () => Run(TaskUpgrade.Collect, CollectBody));
-            Step("Hunt: everyone's enemy", 955, () => Run(TaskUpgrade.Hunt, HuntBody));
+            Step("Hunt: golden frenzy", 955, () => Run(TaskUpgrade.Hunt, HuntBody));
             Step("Petrified: stone wave", 965, () => Run(TaskUpgrade.Petrified, PetrifiedBody));
             Step("Clean: spell splashes", 970, () => Run(TaskUpgrade.Clean, CleanBody));
             Step("Order: lightning fence", 975, () => Run(TaskUpgrade.Order, OrderBody));
@@ -514,27 +514,45 @@ internal static class TaskmasterSelfTest
         var target = hunt == null ? null : hunt.currentHuntTarget;
         var health = target == null ? null : target.HealthContainer;
         if (!Check(target != null && health != null, "hunt target found")) yield break;
-        var center = target!.transform.position;
-        Spawn(EnemyType.FleshCrab, center, 8f, 6);
-        CloseUpFollow(target.transform, 12f);
-        var hp = health!.CurrentHealth;
-        yield return 0.3f;
-        Capture("hunt-start"); // before any bite: is the target's pale look its own?
-        yield return WaitFor(() => TaskUpgrades.Bites > 0, 6f);
-        yield return 0.3f;
-        Capture("hunt-bites");
-        Check(TaskUpgrades.Bites > 0 && TaskUpgrades.BiteDamage > 0f, F($"enemies bite the hunt target ({TaskUpgrades.Bites} bites, {TaskUpgrades.BiteDamage:0} damage)"));
-        Check(TaskUpgrades.TraitorMarked, "the hunt target is marked (red ring)");
-        yield return WaitFor(() => health.CurrentHealth < hp - 1f, 3f);
-        Check(health.CurrentHealth < hp, F($"the target lost health ({hp:0} -> {health.CurrentHealth:0}, bite damage {TaskUpgrades.BiteDamage:0})"));
+        CloseUpFollow(target!.transform, 12f);
+        yield return 0.5f;
+        Capture("hunt-start");
+        Check(TaskUpgrades.TraitorMarked, "the hunt target is marked (ring under it)");
 
         // levels: one of the owner's hits counts 1.25x
-        hp = health.CurrentHealth;
+        var hp = health!.CurrentHealth;
         var scaled = TaskUpgrades.ScaledHits;
         TaskUpgrades.Hurt(health, 100f, false);
         var lost = hp - health.CurrentHealth;
         Check(TaskUpgrades.ScaledHits > scaled, "your hit on the target was scaled");
         Mark(F($"a 100 hit took {lost:0.#} health (x1.25 from Taskmaster, the rest is the game's own damage taken modifiers)"));
+
+        // golden frenzy: kill the target, the wizard gets faster attacks + move speed for a while
+        var stats = Taskmaster.Identity == null ? null : Taskmaster.Identity.stats;
+        if (!Check(stats != null, "wizard stats found")) yield break;
+        var fire = PlayerAccess.CharacterValue(stats!, StatType.FireRate);
+        var move = PlayerAccess.CharacterValue(stats!, StatType.MovementSpeed);
+        var kills = TaskUpgrades.HuntKills;
+        var started = Frenzy.Started;
+        TaskUpgrades.Hurt(health, health.CurrentHealth + 50f, false);
+        yield return WaitFor(() => Frenzy.Started > started, 3f);
+        var body = Taskmaster.Identity == null ? null : Taskmaster.Identity.currentGameplayPlayer;
+        if (body != null) CloseUpFollow(body.transform, 9f);
+        yield return 0.35f;
+        Capture("hunt-frenzy");
+        Check(TaskUpgrades.HuntKills > kills && Frenzy.Active, F($"killing the hunt target started the golden frenzy (kills {TaskUpgrades.HuntKills}, frenzy {(Frenzy.Active ? "on" : "off")})"));
+        var fireOn = PlayerAccess.CharacterValue(stats!, StatType.FireRate);
+        var moveOn = PlayerAccess.CharacterValue(stats!, StatType.MovementSpeed);
+        Check(fireOn > fire + 0.001f, F($"frenzy raised fire rate ({fire:0.##} -> {fireOn:0.##})"));
+        Check(moveOn > move + 0.001f, F($"frenzy raised move speed ({move:0.##} -> {moveOn:0.##})"));
+        Check(Math.Abs(Frenzy.EndsAt - Time.time - TaskmasterRules.FrenzySeconds) < 1.5f, F($"the frenzy lasts {TaskmasterRules.FrenzySeconds:0} s (ends in {Frenzy.EndsAt - Time.time:0.#} s)"));
+        yield return 2f;
+        Capture("hunt-frenzy-run");
+        Frenzy.Stop();
+        yield return 0.2f;
+        var fireOff = PlayerAccess.CharacterValue(stats!, StatType.FireRate);
+        var moveOff = PlayerAccess.CharacterValue(stats!, StatType.MovementSpeed);
+        Check(Math.Abs(fireOff - fire) < 0.01f && Math.Abs(moveOff - move) < 0.01f, F($"after the frenzy the stats are back ({fireOff:0.##}, {moveOff:0.##})"));
     }
 
     private static IEnumerator PetrifiedBody()
