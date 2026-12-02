@@ -19,8 +19,6 @@ internal static class TaskUpgrades
     private static readonly Dictionary<int, float> BaseFollow = new();
     private static readonly Dictionary<int, float> PenWalks = new();
     private static readonly List<GameObject> Helpers = new();
-    private static readonly Dictionary<int, GameObject[]> Crabs = new();
-    private static readonly Dictionary<int, float> CrabHop = new();
     private static readonly HashSet<int> Biters = new();
     private static readonly Dictionary<int, int> OrderStates = new();
     private static readonly FenceChain Fence = new();
@@ -62,8 +60,7 @@ internal static class TaskUpgrades
         PenWalks.Clear();
         foreach (var helper in Helpers) if (helper != null) Object.Destroy(helper);
         Helpers.Clear();
-        Crabs.Clear();
-        CrabHop.Clear();
+        Guards.Clear();
         Biters.Clear();
         OrderStates.Clear();
         Fence.Clear();
@@ -205,8 +202,21 @@ internal static class TaskUpgrades
     }
 
     // ================================================================================================================
-    // Push: crab kickers (+ levels: stronger pushes)
+    // Push: crab goalkeepers around the zone (+ levels: stronger pushes)
     // ================================================================================================================
+
+    private sealed class Guard
+    {
+        public GameObject? Model;
+        public Vector3 Post;
+        public Vector3 From;
+        public Vector3 To;
+        public float Start = -100f;
+    }
+
+    private static readonly List<Guard> Guards = new();
+
+    public static int GuardsPosted => Guards.Count;
 
     private static void Push(PushObjectiveManager? push, float now)
     {
@@ -214,8 +224,9 @@ internal static class TaskUpgrades
         var cores = push.spawnedPushables;
         if (cores == null) return;
         var zone = push.transform.position;
+        var zoneRadius = push.zoneRadius;
         var upgrade = Taskmaster.On(TaskUpgrade.Push);
-        var player = Taskmaster.PlayerPosition();
+        if (upgrade && Guards.Count == 0) PostGuards(zone, zoneRadius);
         for (var i = 0; i < cores.Count; i++)
         {
             var core = cores[i];
@@ -227,26 +238,25 @@ internal static class TaskUpgrades
                 ModLog.InfoOnce("tm-pushforce", FormattableString.Invariant($"Taskmaster: cores push {Taskmaster.Factor:0.##}x as hard."));
             }
 
-            if (!upgrade) continue;
+            if (!upgrade || core.isInZone || !core.IsOwner) continue;
             var c = core.transform.position;
-            var crabs = CrabsFor(id, c, zone);
-            if (core.isInZone)
-            {
-                foreach (var crab in crabs) if (crab != null && crab.activeSelf) crab.SetActive(false);
-                continue;
-            }
-
-            PlaceCrabs(crabs, id, c, zone, now);
-            var near = Taskmaster.OwnerEverywhere || (player != null && TaskmasterRules.Distance(player.Value.x, player.Value.z, c.x, c.z) <= TaskmasterRules.KickRange);
-            if (!near || !core.IsOwner || !Cool.TryUse(id, now, TaskmasterRules.KickCooldown)) continue;
+            var fromCenter = TaskmasterRules.Distance(c.x, c.z, zone.x, zone.z);
+            if (fromCenter > zoneRadius + TaskmasterRules.GuardReach) continue; // not near the goal yet
+            var guard = NearestGuard(c, now);
+            if (guard == null || !Cool.TryUse(id, now, TaskmasterRules.KickCooldown)) continue;
             var (dx, dz) = TaskmasterRules.Direction(c.x, c.z, zone.x, zone.z);
             if (dx == 0f && dz == 0f) continue;
+
+            // the guard dashes to the far side of the core and kicks it in
+            guard.From = guard.Model == null ? guard.Post : guard.Model.transform.position;
+            guard.To = new Vector3(c.x - dx * 1.4f, zone.y, c.z - dz * 1.4f);
+            guard.Start = now;
             core.AddForce(new Vector3(dx, 0f, dz) * (core.pushForce * TaskmasterRules.KickForceFactor));
             try
             {
                 var body = Taskmaster.Identity?.currentGameplayPlayer;
                 var pusher = body == null ? null : body.GetComponent<GameplayPlayer>();
-                if (pusher != null) core.SetLastPusherId(pusher); // needed: without it the kick barely moves the core (round 4)
+                if (pusher != null) core.SetLastPusherId(pusher); // needed: without it the kick barely moves the core
                 core.PlayPushFeedbackRpc();
             }
             catch (Exception ex)
@@ -254,44 +264,79 @@ internal static class TaskUpgrades
                 ModLog.WarnOnce("tm-kick-feedback", $"Taskmaster: the kick's feedback failed ({ex.GetType().Name}: {ex.Message}).");
             }
 
-            CrabHop[id] = now;
+            TaskFx.Ring(c, 0.4f, 2f, 0.4f, TaskFx.Gold, 0.15f);
             Kicks++;
-            if (Kicks <= 3) ModLog.Info($"Taskmaster: crabs kicked core {id} toward the zone.");
-        }
-    }
-
-    private static GameObject[] CrabsFor(int id, Vector3 core, Vector3 zone)
-    {
-        if (Crabs.TryGetValue(id, out var crabs)) return crabs;
-        crabs = new GameObject[TaskmasterRules.CrabsPerCore];
-        for (var i = 0; i < crabs.Length; i++)
-        {
-            var crab = TaskFx.Creature(EnemyType.Crabling, "TaskmasterCrab", 0.8f);
-            if (crab == null) continue;
-            crabs[i] = crab;
-            Helpers.Add(crab);
+            if (Kicks <= 3) ModLog.Info(FormattableString.Invariant($"Taskmaster: a crab goalkeeper kicked core {id} into the zone ({fromCenter:0.#} from its centre)."));
         }
 
-        Crabs[id] = crabs;
-        return crabs;
+        MoveGuards(zone, now);
     }
 
-    /// <summary>Keeps the crabs behind their core, facing the zone; a kick makes them lunge forward for a moment.</summary>
-    private static void PlaceCrabs(GameObject[] crabs, int id, Vector3 core, Vector3 zone, float now)
+    /// <summary>Crab goalkeepers evenly around the zone's edge, facing out.</summary>
+    private static void PostGuards(Vector3 zone, float zoneRadius)
     {
-        var hop = CrabHop.TryGetValue(id, out var at) ? Math.Clamp((now - at) / 0.45f, 0f, 1f) : 1f;
-        var lunge = hop < 1f ? MathF.Sin(hop * MathF.PI) : 0f;
-        for (var i = 0; i < crabs.Length; i++)
+        var ring = zoneRadius + TaskmasterRules.GuardRingOffset;
+        for (var i = 0; i < TaskmasterRules.GuardCount; i++)
         {
-            var crab = crabs[i];
-            if (crab == null) continue;
-            if (!crab.activeSelf) crab.SetActive(true);
-            var gap = 1.9f - 0.9f * lunge;
-            var (x, z) = TaskmasterRules.CrabSpot(core.x, core.z, zone.x, zone.z, i, crabs.Length, gap);
-            var bob = 0.25f * lunge + 0.04f * MathF.Sin(now * 6f + i);
-            crab.transform.position = new Vector3(x, core.y - 0.3f + bob, z);
-            var look = new Vector3(core.x - x, 0f, core.z - z);
-            if (look.sqrMagnitude > 0.001f) crab.transform.rotation = Quaternion.LookRotation(look);
+            var a = i * MathF.PI * 2f / TaskmasterRules.GuardCount;
+            var post = new Vector3(zone.x + MathF.Cos(a) * ring, zone.y, zone.z + MathF.Sin(a) * ring);
+            var model = TaskFx.Creature(EnemyType.Crabling, "TaskmasterGoalkeeper", 0.8f);
+            if (model != null) Helpers.Add(model);
+            Guards.Add(new Guard { Model = model, Post = post, From = post, To = post });
+        }
+
+        ModLog.Info(FormattableString.Invariant($"Taskmaster: {Guards.Count} crab goalkeepers around the push zone (radius {zoneRadius:0.#})."));
+    }
+
+    /// <summary>A free guard (not mid-kick) nearest to the core, within its reach of the core.</summary>
+    private static Guard? NearestGuard(Vector3 core, float now)
+    {
+        Guard? best = null;
+        var bestDistance = float.MaxValue;
+        foreach (var g in Guards)
+        {
+            if (now - g.Start < TaskmasterRules.GuardTripSeconds) continue;
+            var d = TaskmasterRules.Distance(g.Post.x, g.Post.z, core.x, core.z);
+            if (d > TaskmasterRules.GuardReach + 2f || d >= bestDistance) continue;
+            best = g;
+            bestDistance = d;
+        }
+
+        return best;
+    }
+
+    /// <summary>Guards dash out to their core, kick, and walk back to their post; idle ones face out and bob.</summary>
+    private static void MoveGuards(Vector3 zone, float now)
+    {
+        for (var i = 0; i < Guards.Count; i++)
+        {
+            var g = Guards[i];
+            if (g.Model == null) continue;
+            var t = (now - g.Start) / TaskmasterRules.GuardTripSeconds;
+            Vector3 at;
+            Vector3 look;
+            if (t >= 0f && t < 0.35f)
+            {
+                var k = t / 0.35f;
+                at = Vector3.Lerp(g.From, g.To, k);
+                look = g.To - g.From;
+            }
+            else if (t >= 0.35f && t < 1f)
+            {
+                var k = (t - 0.35f) / 0.65f;
+                at = Vector3.Lerp(g.To, g.Post, k);
+                look = zone - at; // kicked toward the goal, backing off
+            }
+            else
+            {
+                at = g.Post;
+                look = g.Post - zone;
+            }
+
+            at.y = zone.y + 0.04f * MathF.Sin(now * 5f + i);
+            g.Model.transform.position = at;
+            look.y = 0f;
+            if (look.sqrMagnitude > 0.001f) g.Model.transform.rotation = Quaternion.LookRotation(look);
         }
     }
 

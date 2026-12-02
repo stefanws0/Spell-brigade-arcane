@@ -41,7 +41,7 @@ public static class TaskmasterRules
     public static string Title(TaskUpgrade upgrade) => upgrade switch
     {
         TaskUpgrade.Herding => "Pen + faster following",
-        TaskUpgrade.Push => "Crab kickers",
+        TaskUpgrade.Push => "Crab goalkeepers",
         TaskUpgrade.Capture => "Circle pulse",
         TaskUpgrade.Sacrifice => "Altar lure",
         TaskUpgrade.Collect => "Treasure sniffer",
@@ -86,17 +86,24 @@ public static class TaskmasterRules
 
     // --- Push: crab kickers -----------------------------------------------------------------------------------------
 
-    /// <summary>The owner within this many units of a core makes its crabs kick it.</summary>
-    public const float KickRange = 7f;
+    /// <summary>Crab goalkeepers standing around the push zone ...</summary>
+    public const int GuardCount = 6;
+
+    /// <summary>... this far outside its edge.</summary>
+    public const float GuardRingOffset = 1.5f;
+
+    /// <summary>A core within this many units of the zone's edge gets kicked in by the nearest goalkeeper.</summary>
+    public const float GuardReach = 7f;
+
+    /// <summary>A goalkeeper's dash out, kick and walk back, in seconds.</summary>
+    public const float GuardTripSeconds = 1.1f;
 
     /// <summary>Seconds between two kicks of the same core.</summary>
-    public const float KickCooldown = 2.5f;
+    public const float KickCooldown = 1.2f;
 
     /// <summary>A kick's force as a multiple of the core's own push force (the game's player push).</summary>
-    public const float KickForceFactor = 1.2f;
+    public const float KickForceFactor = 2.5f;
 
-    /// <summary>Crabs waiting by each core.</summary>
-    public const int CrabsPerCore = 2;
 
     // --- Capture: circle pulse --------------------------------------------------------------------------------------
 

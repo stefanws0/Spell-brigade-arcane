@@ -7,7 +7,7 @@
   - Capture, circle pulse: a circle that is half full pulses every 3 s, hurting and knocking back enemies around it.
   - Sacrifice, altar lure: every 4 s the altar pulls nearby enemies toward it.
   - Herding: charmed llamas follow 1.5x as fast and stay in the pen once they reach it (left to the Llama Pen mod when that is installed).
-  - Push, crab kickers: two crabs wait behind each core and kick it toward the zone when you are near.
+  - Push, crab goalkeepers: six crabs stand around the zone; when a core comes near it, the nearest one dashes out and kicks it in.
   - Collect, treasure sniffer: a small crab runs to the nearest item and waits next to it.
   - Hunt, everyone's enemy: the hunt target gets a red ring, and enemies near it are pulled in and bite it.
   - Petrified Enemies, medusa touch: enemies you kill sometimes turn into another statue (20%, up to 12).

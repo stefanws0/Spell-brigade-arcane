@@ -382,23 +382,38 @@ internal static class TaskmasterSelfTest
         var push = Manager<PushObjectiveManager>();
         var cores = push == null ? null : push.spawnedPushables;
         if (!Check(cores != null && cores.Count > 0, "cores found")) yield break;
-        Taskmaster.OwnerEverywhere = true;
         var core = cores![0];
         var zone = push!.transform.position;
-        Mark(F($"core push force {core.pushForce:0.#}"));
+        var radius = push.zoneRadius;
+        Mark(F($"core push force {core.pushForce:0.#}, zone radius {radius:0.#}"));
+        yield return 0.5f;
+        Check(TaskUpgrades.GuardsPosted == TaskmasterRules.GuardCount, $"{TaskUpgrades.GuardsPosted} crab goalkeepers stand around the zone");
+        CloseUp(zone, radius * 2f + 10f);
+        yield return 1f;
+        Capture("push-goalkeepers");
+
+        // roll a core to just outside the zone's edge, as if a player pushed it there
         var c = core.transform.position;
-        var before = TaskmasterRules.Distance(c.x, c.z, zone.x, zone.z);
-        CloseUp(c, 9f);
+        var (dx, dz) = TaskmasterRules.Direction(zone.x, zone.z, c.x, c.z);
+        var spot = new Vector3(zone.x + dx * (radius + 4f), c.y, zone.z + dz * (radius + 4f));
+        if (core.rigidBody != null)
+        {
+            core.rigidBody.velocity = Vector3.zero;
+            core.rigidBody.position = spot;
+        }
+
+        core.transform.position = spot;
+        var before = radius + 4f;
         var kicks = TaskUpgrades.Kicks;
         yield return WaitFor(() => TaskUpgrades.Kicks > kicks, 3f);
-        yield return 0.2f;
+        yield return 0.25f;
         Capture("push-kick");
-        yield return 1.5f;
+        yield return WaitFor(() => core == null || core.isInZone, 5f);
         c = core.transform.position;
         var after = TaskmasterRules.Distance(c.x, c.z, zone.x, zone.z);
-        Check(TaskUpgrades.Kicks > kicks, $"crabs kicked a core ({TaskUpgrades.Kicks})");
-        Check(after < before - 0.5f, F($"the core moved toward the zone ({before:0.#} -> {after:0.#})"));
-        Check(TaskFx.Made > 0, $"crab models made ({TaskFx.Made} effects so far)");
+        Check(TaskUpgrades.Kicks > kicks, $"a goalkeeper kicked the core ({TaskUpgrades.Kicks} kicks)");
+        Check(core.isInZone || after < radius, F($"the core ended up in the zone ({before:0.#} -> {after:0.#} from the centre, zone radius {radius:0.#})"));
+        Capture("push-scored");
     }
 
     /// <summary>A Push objective with Taskmaster fully off, ended the same way: does the game's own Push end log an error too?</summary>
