@@ -457,17 +457,15 @@ internal static class TaskUpgrades
         if (_markRing == null)
         {
             _markRing = TaskFx.Persistent("TaskmasterTraitorRing", 48, 0.25f, TaskFx.Blood, true);
-            _markBeam = TaskFx.Persistent("TaskmasterTraitorHalo", 32, 0.3f, TaskFx.Blood, true);
             if (_markRing != null) Helpers.Add(_markRing.gameObject);
             if (_markBeam != null) Helpers.Add(_markBeam.gameObject);
 
             ModLog.Info("Taskmaster: the hunt target is marked as everyone's enemy.");
         }
 
-        // sized to the target (the big hunt target is ~3x a normal one): a pulsing ring around it and a halo above it
+        // sized to the target (the big hunt target is ~3x a normal one): a pulsing red ring around it
         var size = _huntSize;
         if (_markRing != null) TaskFx.Circle(_markRing, center + Vector3.up * 0.3f, size * (1.15f + 0.1f * MathF.Sin(now * 6f)));
-        if (_markBeam != null) TaskFx.Circle(_markBeam, center + Vector3.up * (size * 1.6f + 1f), Math.Max(0.8f, size * 0.45f));
     }
 
     public static bool TraitorMarked => _markRing != null;

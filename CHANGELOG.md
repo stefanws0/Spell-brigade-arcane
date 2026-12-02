@@ -8,8 +8,8 @@
   - Sacrifice, altar lure: every 4 s the altar pulls nearby enemies toward it.
   - Herding: charmed llamas follow 1.5x as fast and stay in the pen once they reach it (left to the Llama Pen mod when that is installed).
   - Push, crab kickers: two crabs wait behind each core and kick it toward the zone when you are near.
-  - Collect, treasure sniffer: a little creature runs to the nearest item and waits next to it.
-  - Hunt, everyone's enemy: enemies near the hunt target are pulled in and bite it.
+  - Collect, treasure sniffer: a small crab runs to the nearest item and waits next to it.
+  - Hunt, everyone's enemy: the hunt target gets a red ring, and enemies near it are pulled in and bite it.
   - Petrified Enemies, medusa touch: enemies you kill sometimes turn into another statue (20%, up to 12).
   - Clean, paint with spells: your hits inside the sludge zone clean a splash of sludge.
   - Order, lightning fence: correct pillars are linked by lightning that zaps enemies; a wrong pillar takes it down.

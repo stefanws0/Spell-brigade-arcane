@@ -433,7 +433,17 @@ internal static class TaskmasterSelfTest
         yield return 3f;
         Capture("collect-sniffer");
         var moved = Vector3.Distance(start, sniffer.position);
-        Check(moved > 2f, F($"the sniffer ran toward an item ({moved:0.#} units)"));
+        var nearest = float.MaxValue;
+        var items = collect!.currentCollectables;
+        for (var i = 0; items != null && i < items.Count; i++)
+        {
+            var item = items[i];
+            if (item == null || item.hasBeenPickedUp) continue;
+            var p = item.transform.position;
+            nearest = Math.Min(nearest, TaskmasterRules.Distance(p.x, p.z, sniffer.position.x, sniffer.position.z));
+        }
+
+        Check(nearest <= TaskmasterRules.SnifferWaitDistance + 1f, F($"the sniffer waits beside an item ({nearest:0.#} units from it, ran {moved:0.#})"));
         var (before, after) = TaskUpgrades.LastTimer2;
         Check(after > before * 1.2f, F($"+25% gives more time ({before:0} -> {after:0} s)"));
     }
@@ -452,7 +462,7 @@ internal static class TaskmasterSelfTest
         yield return 0.3f;
         Capture("hunt-bites");
         Check(TaskUpgrades.Bites > 0 && TaskUpgrades.BiteDamage > 0f, F($"enemies bite the hunt target ({TaskUpgrades.Bites} bites, {TaskUpgrades.BiteDamage:0} damage)"));
-        Check(TaskUpgrades.TraitorMarked, "the hunt target is marked (red ring and beacon)");
+        Check(TaskUpgrades.TraitorMarked, "the hunt target is marked (red ring)");
         Check(health.CurrentHealth < hp, F($"the target lost health ({hp:0} -> {health.CurrentHealth:0})"));
 
         // levels: one of the owner's hits counts 1.25x
