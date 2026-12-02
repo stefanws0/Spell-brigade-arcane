@@ -270,7 +270,7 @@ internal static class TaskUpgrades
                 ModLog.WarnOnce("tm-kick-feedback", $"Taskmaster: the kick's feedback failed ({ex.GetType().Name}: {ex.Message}).");
             }
 
-            if (GameVfx.Play(GameVfx.Burst, c, 3f, 1.5f, TaskFx.Gold) == null) TaskFx.Ring(c, 0.4f, 2f, 0.4f, TaskFx.Gold, 0.15f);
+            if (GameVfx.Play(GameVfx.Shockwave, c, 3f, 1.5f, TaskFx.Gold, GameVfx.ShockwaveDrops) == null) TaskFx.Ring(c, 0.4f, 2f, 0.4f, TaskFx.Gold, 0.15f);
             Kicks++;
             if (Kicks <= 3) ModLog.Info(FormattableString.Invariant($"Taskmaster: a crab goalkeeper kicked core {id} into the zone ({fromCenter:0.#} from its centre)."));
         }
@@ -389,7 +389,7 @@ internal static class TaskUpgrades
     private static void Pulse(Vector3 center, float reach)
     {
         Pulses++;
-        GameVfx.Play(GameVfx.MagicCircle, center + Vector3.up * 0.05f, reach, 1.2f, TaskFx.Gold); // a painted flash of the whole circle
+        GameVfx.Play(GameVfx.MagicCircle, center + Vector3.up * 0.05f, reach * 0.6f, 1.2f, TaskFx.Gold, bright: true); // a painted flash of the whole circle
         if (GameVfx.Play(GameVfx.Shockwave, center, reach, 2.5f, TaskFx.Gold, GameVfx.ShockwaveDrops) == null)
         {
             TaskFx.Ring(center, reach * 0.3f, reach, 0.6f, TaskFx.Gold, 0.45f);
@@ -430,13 +430,14 @@ internal static class TaskUpgrades
         if (!Taskmaster.On(TaskUpgrade.Sacrifice)) return;
         var center = altar.transform.position;
         var inner = Math.Max(1.2f, altar.radius * TaskmasterRules.LureInnerShare);
-        if (Luring.Count > 0 && Cool.TryUse(11, now, TaskmasterRules.LureRepull)) Repull(center, inner, now);
+        var stopAt = Math.Max(inner, altar.radius * 0.85f); // inside the area the altar takes over (enemies die there)
+        if (Luring.Count > 0 && Cool.TryUse(11, now, TaskmasterRules.LureRepull)) Repull(center, stopAt, now);
         if (!Cool.TryUse(1, now, TaskmasterRules.LureInterval)) return;
         Lures++;
         var tint = AltarColour(altar);
         var ringAt = center + Vector3.up * 0.4f;
         var windUp = GameVfx.Play(GameVfx.WindUp, center, TaskmasterRules.LureRadius, 2f, tint);
-        GameVfx.Play(GameVfx.MagicCircle, center + Vector3.up * 0.05f, Math.Max(2f, altar.radius), TaskmasterRules.LureSeconds + 0.3f, tint);
+        GameVfx.Play(GameVfx.MagicCircle, center + Vector3.up * 0.05f, Math.Max(2f, altar.radius), TaskmasterRules.LureSeconds + 0.3f, tint, bright: true);
         if (windUp == null)
         {
             TaskFx.Ring(ringAt, TaskmasterRules.LureRadius, inner, 0.9f, tint, 0.45f);
@@ -466,7 +467,7 @@ internal static class TaskUpgrades
         var (dx, dz) = TaskmasterRules.Direction(p.x, p.z, center.x, center.z);
         var knock = enemy.GetComponentInChildren<KnockbackController>();
         var multiplier = knock == null ? 1f : Math.Max(0.2f, knock.forceMultiplier);
-        var seconds = TaskmasterRules.LureRepull + 0.1f;
+        var seconds = TaskmasterRules.LureRepull;
         var speed = Math.Min(TaskmasterRules.LureMaxSpeed, 2f * (distance - inner) / TaskmasterRules.LureSeconds / multiplier);
         return Knock(enemy, new Vector3(dx, 0f, dz), Math.Max(speed, 6f), seconds);
     }
@@ -657,10 +658,10 @@ internal static class TaskUpgrades
     {
         if (_markCircle == null && _markRing == null)
         {
-            var copy = GameVfx.Copy(GameVfx.MagicCircle, TaskFx.Blood);
+            var copy = GameVfx.Copy(GameVfx.MagicCircle, TaskFx.Blood, true);
             if (copy != null)
             {
-                _markCircle = GameVfx.Show(copy, center + Vector3.up * 0.05f, _huntSize * 1.25f, 0f, true);
+                _markCircle = GameVfx.Show(copy, center + Vector3.up * 0.05f, _huntSize * 0.8f, 0f, true);
                 Helpers.Add(_markCircle);
             }
             else _markRing = TaskFx.Persistent("TaskmasterTraitorRing", 48, 0.25f, TaskFx.Blood, true);
@@ -900,7 +901,7 @@ internal static class TaskUpgrades
             if (freeze == null) continue;
             freeze.AddFreezeStack(StoneSource);
             // the statue skin shows it; a puff of the statues' own stone dust marks the moment
-            var dust = GameVfx.Play(GameVfx.StoneDust, enemy.transform.position + Vector3.up * 0.8f, 1f, 2.5f);
+            var dust = GameVfx.Play(GameVfx.StoneDust, enemy.transform.position + Vector3.up * 0.3f, 0.7f, 2.5f);
             var ring = dust == null ? TaskFx.Persistent("TaskmasterStone", 25, 0.18f, StoneGrey, true) : null;
             var hold = new StoneHold { Freeze = freeze, Body = enemy.transform, Until = now + TaskmasterRules.StoneSeconds, Ring = ring };
             try
@@ -1243,7 +1244,10 @@ internal static class TaskUpgrades
     /// <summary>Pushes an enemy with the game's own knockback (host). False if it has none.</summary>
     public static bool Knock(Enemy enemy, Vector3 direction, float speed, float seconds)
     {
-        if (!(seconds > 0f)) return false;
+        if (!(seconds > 0f) || enemy == null || !enemy.gameObject.activeInHierarchy) return false;
+        // a knock still running when the enemy dies keeps poking its pooled navigator ("Stop" on an inactive agent)
+        var health = enemy.GetComponentInChildren<EnemyHealthContainer>();
+        if (health != null && health.CurrentHealth <= 0f) return false;
         var knock = enemy.GetComponentInChildren<KnockbackController>();
         if (knock == null)
         {

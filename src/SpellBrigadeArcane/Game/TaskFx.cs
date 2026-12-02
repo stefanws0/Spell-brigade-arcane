@@ -91,12 +91,16 @@ internal static class TaskFx
     {
         try
         {
-            var segments = Math.Clamp((int)(Vector3.Distance(a, b) / 0.8f), 4, 40);
             var game = GameVfx.LightningLine(null, 1.2f);
-            if (game != null) segments = 1; // the game's lightning texture crackles by itself
-            var line = game ?? Line("TaskmasterFence", segments + 1, 0.22f, Spark, false);
+            // r17 review: one straight segment read as a laser; the bolt needs kinks (fewer, larger ones on the textured game line)
+            var segments = game != null
+                ? Math.Clamp((int)(Vector3.Distance(a, b) / 1.5f), 3, 16)
+                : Math.Clamp((int)(Vector3.Distance(a, b) / 0.8f), 4, 40);
+            var line = game;
+            if (line != null) line.positionCount = segments + 1;
+            else line = Line("TaskmasterFence", segments + 1, 0.22f, Spark, false);
             if (line == null) return;
-            var beam = new BeamFx(line, a + Vector3.up * 1.2f, b + Vector3.up * 1.2f, segments);
+            var beam = new BeamFx(line, a + Vector3.up * 1.2f, b + Vector3.up * 1.2f, segments, game != null);
             beam.Draw();
             Beams.Add(beam);
         }
@@ -350,14 +354,16 @@ internal static class TaskFx
         private readonly Vector3 _a;
         private readonly Vector3 _b;
         private readonly int _segments;
+        private readonly bool _game;
         private readonly System.Random _rng = new();
 
-        public BeamFx(LineRenderer line, Vector3 a, Vector3 b, int segments)
+        public BeamFx(LineRenderer line, Vector3 a, Vector3 b, int segments, bool game = false)
         {
             Line = line;
             _a = a;
             _b = b;
             _segments = segments;
+            _game = game;
         }
 
         public LineRenderer Line { get; }
@@ -368,8 +374,15 @@ internal static class TaskFx
             {
                 var p = Vector3.Lerp(_a, _b, i / (float)_segments);
                 if (i > 0 && i < _segments)
-                    p += new Vector3((float)_rng.NextDouble() - 0.5f, ((float)_rng.NextDouble() - 0.5f) * 0.6f, (float)_rng.NextDouble() - 0.5f) * 0.55f;
+                    p += new Vector3((float)_rng.NextDouble() - 0.5f, ((float)_rng.NextDouble() - 0.5f) * 0.6f, (float)_rng.NextDouble() - 0.5f) * (_game ? 0.9f : 0.55f);
                 Line.SetPosition(i, p);
+            }
+
+            if (_game)
+            {
+                // the game's material keeps its own colour; only flicker the width
+                Line.widthMultiplier = 0.8f + 0.3f * (float)_rng.NextDouble();
+                return;
             }
 
             var flicker = 0.75f + 0.25f * (float)_rng.NextDouble();

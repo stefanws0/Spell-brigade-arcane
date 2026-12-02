@@ -79,7 +79,10 @@ internal static class GameVfx
     }
 
     /// <summary>A stripped, inactive copy (call <see cref="Show"/> to place and start it). Null if not loaded.</summary>
-    public static GameObject? Copy(string path, Color? tint, params string[] drop)
+    public static GameObject? Copy(string path, Color? tint, params string[] drop) => Copy(path, tint, false, drop);
+
+    /// <summary>As above; <paramref name="bright"/> lifts dark source colours (the damage circle is maroon) to a glowing tint.</summary>
+    public static GameObject? Copy(string path, Color? tint, bool bright, params string[] drop)
     {
         var source = Find(path);
         if (source == null) return null;
@@ -103,7 +106,7 @@ internal static class GameVfx
                 main.playOnAwake = true;
             }
 
-            if (tint != null) Tint(copy, tint.Value);
+            if (tint != null) Tint(copy, tint.Value, bright);
             Spawned++;
             return copy;
         }
@@ -139,9 +142,12 @@ internal static class GameVfx
     }
 
     /// <summary>Copy + Show in one go; null if the effect isn't loaded.</summary>
-    public static GameObject? Play(string path, Vector3 at, float radius, float seconds, Color? tint = null, params string[] drop)
+    public static GameObject? Play(string path, Vector3 at, float radius, float seconds, Color? tint = null, params string[] drop) =>
+        Play(path, at, radius, seconds, tint, false, drop);
+
+    public static GameObject? Play(string path, Vector3 at, float radius, float seconds, Color? tint, bool bright, params string[] drop)
     {
-        var copy = Copy(path, tint, drop);
+        var copy = Copy(path, tint, bright, drop);
         return copy == null ? null : Show(copy, at, radius, seconds);
     }
 
@@ -184,17 +190,18 @@ internal static class GameVfx
     // ------------------------------------------------------------------------------------------------- recolouring
 
     /// <summary>Gives a colour the tint's hue and saturation, keeping its brightness (HDR glow included) and alpha.</summary>
-    public static Color Map(Color c, Color tint)
+    public static Color Map(Color c, Color tint, bool bright = false)
     {
         var v = Math.Max(c.r, Math.Max(c.g, c.b));
+        if (bright) v = Math.Max(v, 1.6f); // glow (HDR) instead of the source's dark shade
         var t = Math.Max(tint.r, Math.Max(tint.g, tint.b));
         var k = t > 0.001f ? v / t : 0f;
         return new Color(tint.r * k, tint.g * k, tint.b * k, c.a);
     }
 
-    public static void Tint(GameObject root, Color tint)
+    public static void Tint(GameObject root, Color tint, bool bright = false)
     {
-        var key = ColourKey(tint);
+        var key = ColourKey(tint) ^ (bright ? 1 << 30 : 0);
         foreach (var r in root.GetComponentsInChildren<Renderer>(true))
         {
             if (r == null) continue;
@@ -207,7 +214,7 @@ internal static class GameVfx
                 if (!Tinted.TryGetValue((m.Pointer, key), out var copy))
                 {
                     copy = new Material(m) { name = m.name + "_Taskmaster", hideFlags = HideFlags.DontUnloadUnusedAsset };
-                    foreach (var id in ColourIds(copy)) copy.SetColor(id, Map(copy.GetColor(id), tint));
+                    foreach (var id in ColourIds(copy)) copy.SetColor(id, Map(copy.GetColor(id), tint, bright));
                     Tinted[(m.Pointer, key)] = copy;
                 }
 
