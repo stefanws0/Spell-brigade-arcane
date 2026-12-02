@@ -2,6 +2,7 @@ namespace SpellBrigadeArcane.Game;
 
 using System;
 using System.Collections.Generic;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using SpellBrigadeArcane.Core;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -59,6 +60,7 @@ internal static class TaskUpgrades
         Helpers.Clear();
         Guards.Clear();
         Biters.Clear();
+        Luring.Clear();
         OrderStates.Clear();
         OrderSpare.Clear();
         Fence.Clear();
@@ -69,8 +71,8 @@ internal static class TaskUpgrades
         Tamed.Clear();
         _altarColour = null;
         HuntHealth = null;
-        _petrified = null;
         UpdateStone(0f, true);
+        _petrified = null;
         StatueSpots.Clear();
         _clean = null;
         _label?.Destroy();
@@ -420,29 +422,55 @@ internal static class TaskUpgrades
         }
 
         _lastProgress = progress;
-        if (!Taskmaster.On(TaskUpgrade.Sacrifice) || !Cool.TryUse(1, now, TaskmasterRules.LureInterval)) return;
+        if (!Taskmaster.On(TaskUpgrade.Sacrifice)) return;
         var center = altar.transform.position;
         var inner = Math.Max(1.2f, altar.radius * TaskmasterRules.LureInnerShare);
+        if (Luring.Count > 0 && Cool.TryUse(11, now, TaskmasterRules.LureRepull)) Repull(center, inner, now);
+        if (!Cool.TryUse(1, now, TaskmasterRules.LureInterval)) return;
         Lures++;
         var tint = AltarColour(altar);
-        TaskFx.Ring(center, TaskmasterRules.LureRadius, inner, 0.9f, tint, 0.45f);
-        TaskFx.Ring(center, TaskmasterRules.LureRadius * 0.7f, inner, 0.7f, Color.Lerp(tint, Color.white, 0.4f), 0.2f);
+        var ringAt = center + Vector3.up * 0.4f;
+        TaskFx.Ring(ringAt, TaskmasterRules.LureRadius, inner, 0.9f, tint, 0.45f);
+        TaskFx.Ring(ringAt, TaskmasterRules.LureRadius * 0.7f, inner, 0.7f, Color.Lerp(tint, Color.white, 0.4f), 0.2f);
         foreach (var (enemy, _, distance) in EnemiesNear(center, TaskmasterRules.LureRadius))
         {
             if (distance <= inner) continue;
-            var p = enemy.transform.position;
-            var (dx, dz) = TaskmasterRules.Direction(p.x, p.z, center.x, center.z);
-            var seconds = TaskmasterRules.LureSeconds;
-            var knock = enemy.GetComponentInChildren<KnockbackController>();
-            var multiplier = knock == null ? 1f : Math.Max(0.2f, knock.forceMultiplier);
-            // the game's knockback slows down as it goes: about twice the plain speed covers the distance
-            var speed = Math.Min(TaskmasterRules.LureMaxSpeed, 2f * (distance - inner) / seconds / multiplier);
-            if (!Knock(enemy, new Vector3(dx, 0f, dz), speed, seconds)) continue;
+            Luring[enemy.Pointer] = (enemy, now + TaskmasterRules.LureSeconds);
+            if (!PullIn(enemy, center, inner)) continue;
             Lured++;
-            TaskFx.Tether(enemy.transform, center, seconds + 0.15f, tint);
+            TaskFx.Tether(enemy.transform, center, TaskmasterRules.LureSeconds + 0.15f, tint);
         }
 
+        if (Luring.Count > 0) Cool.TryUse(11, now, TaskmasterRules.LureRepull); // first re-pull one step later
         if (Lures <= 3) ModLog.Info($"Taskmaster: altar lure #{Lures} ({Lured} enemy pull(s) so far).");
+    }
+
+    private static readonly Dictionary<IntPtr, (Enemy Enemy, float Until)> Luring = new();
+
+    /// <summary>One knock toward the altar, strong enough for the game's knockback to cover the gap in one lure step.</summary>
+    private static bool PullIn(Enemy enemy, Vector3 center, float inner)
+    {
+        var p = enemy.transform.position;
+        var distance = TaskmasterRules.Distance(p.x, p.z, center.x, center.z);
+        if (distance <= inner) return false;
+        var (dx, dz) = TaskmasterRules.Direction(p.x, p.z, center.x, center.z);
+        var knock = enemy.GetComponentInChildren<KnockbackController>();
+        var multiplier = knock == null ? 1f : Math.Max(0.2f, knock.forceMultiplier);
+        var seconds = TaskmasterRules.LureRepull + 0.1f;
+        var speed = Math.Min(TaskmasterRules.LureMaxSpeed, 2f * (distance - inner) / TaskmasterRules.LureSeconds / multiplier);
+        return Knock(enemy, new Vector3(dx, 0f, dz), Math.Max(speed, 6f), seconds);
+    }
+
+    /// <summary>During a lure the pull is renewed every few tenths of a second, until each enemy is inside the area.</summary>
+    private static void Repull(Vector3 center, float inner, float now)
+    {
+        List<IntPtr>? done = null;
+        foreach (var (key, (enemy, until)) in Luring)
+        {
+            if (enemy == null || enemy.WasCollected || now > until || !PullIn(enemy, center, inner)) (done ??= new List<IntPtr>()).Add(key);
+        }
+
+        if (done != null) foreach (var key in done) Luring.Remove(key);
     }
 
     private static Color? _altarColour;
@@ -510,36 +538,49 @@ internal static class TaskUpgrades
         {
             var item = items[i];
             if (item == null || item.hasBeenPickedUp || !item.isActiveAndEnabled) continue;
+            var runner = item.GetComponent<RunAwayFromNearbyPlayers>();
+            if (runner == null) continue;
+            var nav = runner.navigationController;
             var shy = ShyNavigator(item);
-            if (shy == null) continue;
-            var agent = shy.agent;
+            var agent = shy == null ? null : shy.agent;
             if (Tamed.Add(item.GetInstanceID()))
             {
-                shy.enabled = false; // stops running away; we steer its own NavMeshAgent instead
+                runner.enabled = false; // no more running away
+                if (shy != null) shy.enabled = false; // its targeter would steer away from players; we steer its agent instead
                 TaskFx.Ring(item.transform.position, 0.3f, 1.8f, 0.6f, TaskFx.Green, 0.2f);
                 Charmed++;
-                if (Charmed <= 3) ModLog.Info("Taskmaster: a shy mushroom stops fleeing and comes to you.");
+                if (Charmed <= 3) ModLog.Info($"Taskmaster: a shy mushroom stops fleeing and comes to you (navigator {(shy == null ? "not found" : "found")}, agent {(agent == null ? "none" : agent.isOnNavMesh ? "on navmesh" : "off navmesh")}).");
             }
 
-            if (agent == null || !agent.isActiveAndEnabled || !agent.isOnNavMesh) continue;
             if (!Cool.TryUse(item.GetInstanceID() ^ 0x5151, now, 0.3f)) continue;
-            agent.isStopped = false;
-            agent.SetDestination(player.Value);
+            if (nav != null && !nav.IsNavigationActive) nav.StartMoving();
+            if (agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh)
+            {
+                agent.isStopped = false;
+                agent.SetDestination(player.Value);
+            }
+
             if (Cool.TryUse(item.GetInstanceID() ^ 0x5252, now, 1.5f)) TaskFx.Ring(item.transform.position, 0.2f, 1.2f, 0.5f, TaskFx.Green, 0.12f);
         }
     }
 
-    /// <summary>Shy (running-away) collectables get picked more often by the spawner.</summary>
+    /// <summary>A shy (running-away) collectable: it has the game's run-away behaviour.</summary>
+    public static bool IsShy(Component? c) => c != null && (c.GetComponentInChildren<RunAwayFromNearbyPlayers>(true) != null || c.name.Contains("Scared"));
+
     /// <summary>The running-away navigator of a collectable, wherever it sits in its object (null if it has none).</summary>
     private static bool _shyPartsLogged;
 
     public static CollectableScaredNavigator? ShyNavigator(Component? c)
     {
         if (c == null) return null;
+        var controller = c.GetComponentInChildren<EnemyNavigationController>(true);
+        var spawned = controller == null ? null : controller.GetNavigator();
+        var fromController = spawned == null ? null : spawned.TryCast<CollectableScaredNavigator>();
+        if (fromController != null) return fromController;
         var nav = c.GetComponentInChildren<CollectableScaredNavigator>(true);
         if (nav == null) nav = c.GetComponentInParent<CollectableScaredNavigator>();
         if (nav == null && c.transform.root != null) nav = c.transform.root.GetComponentInChildren<CollectableScaredNavigator>(true);
-        if (nav == null && c.name.Contains("Scared") && !_shyPartsLogged)
+        if (nav == null && c.name.Contains("Scared") && !_shyPartsLogged && controller == null)
         {
             var parts = new List<string>();
             foreach (var comp in c.transform.root.GetComponentsInChildren<Component>(true))
@@ -560,7 +601,7 @@ internal static class TaskUpgrades
         {
             var entry = list[i];
             var prefab = entry.Prefab;
-            var shy = prefab != null && (ShyNavigator(prefab) != null || prefab.name.Contains("Scared"));
+            var shy = IsShy(prefab);
             var before = entry.Chance;
             if (shy)
             {
@@ -691,6 +732,43 @@ internal static class TaskUpgrades
         public float Until;
         public LineRenderer? Ring;
         public readonly List<(Renderer Renderer, MaterialPropertyBlock Original)> Tinted = new();
+        public readonly List<(Renderer Renderer, Il2CppReferenceArray<Material> Original)> Swapped = new();
+    }
+
+    private static Material? _stoneMaterial;
+
+    /// <summary>The game's own statue material (from the petrified crab prefab), to dress frozen enemies in.</summary>
+    private static Material? StoneMaterial()
+    {
+        if (_stoneMaterial != null) return _stoneMaterial;
+        var prefab = _petrified == null ? null : _petrified.petrifiedFleshCrabPrefab;
+        if (prefab == null) return null;
+        foreach (var r in prefab.GetComponentsInChildren<Renderer>(true))
+        {
+            if (r == null || r.TryCast<ParticleSystemRenderer>() != null || r.sharedMaterial == null) continue;
+            _stoneMaterial = r.sharedMaterial;
+            ModLog.Info($"Taskmaster: stone material {_stoneMaterial.name} (shader {_stoneMaterial.shader?.name}) from {r.name}.");
+            break;
+        }
+
+        return _stoneMaterial;
+    }
+
+    /// <summary>Puts the statue material on the enemy's meshes (the originals are kept to put back).</summary>
+    private static void StoneSkin(Enemy enemy, StoneHold held)
+    {
+        var stone = StoneMaterial();
+        if (stone == null) return;
+        foreach (var r in enemy.GetComponentsInChildren<Renderer>())
+        {
+            if (r == null || (r.TryCast<MeshRenderer>() == null && r.TryCast<SkinnedMeshRenderer>() == null)) continue;
+            var original = r.sharedMaterials;
+            if (original == null || original.Length == 0) continue;
+            var swap = new Il2CppReferenceArray<Material>(original.Length);
+            for (var i = 0; i < original.Length; i++) swap[i] = stone;
+            r.sharedMaterials = swap;
+            held.Swapped.Add((r, original));
+        }
     }
 
     private static int _tintMisses;
@@ -789,14 +867,15 @@ internal static class TaskUpgrades
             var hold = new StoneHold { Freeze = freeze, Body = enemy.transform, Until = now + TaskmasterRules.StoneSeconds, Ring = ring };
             try
             {
-                StoneTint(enemy, hold);
+                StoneSkin(enemy, hold);
+                if (hold.Swapped.Count == 0) StoneTint(enemy, hold);
             }
             catch (Exception ex)
             {
                 ModLog.ErrorThrottled("taskmaster-stone-tint", ex, now);
             }
 
-            if (Stoned < 3) ModLog.Info($"Taskmaster: stone tint on {hold.Tinted.Count} of {enemy.GetComponentsInChildren<Renderer>().Count} renderer(s) of a {enemy.EnemyType}.");
+            if (Stoned < 3) ModLog.Info($"Taskmaster: stone skin on {hold.Swapped.Count}, stone tint on {hold.Tinted.Count} of {enemy.GetComponentsInChildren<Renderer>().Count} renderer(s) of a {enemy.EnemyType}.");
             Stone[key] = hold;
             hit++;
             Stoned++;
@@ -833,6 +912,18 @@ internal static class TaskUpgrades
             catch
             {
                 // enemy already gone
+            }
+
+            foreach (var (r, original) in held.Swapped)
+            {
+                try
+                {
+                    if (r != null && !r.WasCollected) r.sharedMaterials = original;
+                }
+                catch
+                {
+                    // renderer gone
+                }
             }
 
             foreach (var (r, original) in held.Tinted)

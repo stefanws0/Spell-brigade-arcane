@@ -328,10 +328,14 @@ internal static class TaskmasterSelfTest
         var lures = TaskUpgrades.Lures;
         TaskUpgrades.LastKnocks.Clear();
         yield return WaitFor(() => TaskUpgrades.Lures > lures && TaskUpgrades.LastKnocks.Count > 0, TaskmasterRules.LureInterval + 1.5f);
-        yield return 0.25f;
+        yield return 1.2f;
         Capture("sacrifice-lure");
-        yield return 0.25f;
+        yield return TaskmasterRules.LureSeconds - 1f;
         var travel = KnockTravel();
+        var inside = 0;
+        foreach (var e in enemies)
+            if (e != null && Vector3.Distance(e.transform.position, center) <= altar.radius) inside++;
+        Check(inside * 2 >= enemies.Count, F($"most lured enemies end up inside the altar's area ({inside} of {enemies.Count}, radius {altar.radius:0.#})"));
         Check(TaskUpgrades.Lures > lures && TaskUpgrades.Lured > 0, $"the altar lured enemies ({TaskUpgrades.Lured} pulls)");
         var afterLure = MeanDistance(enemies, center);
         Check(before - afterLure > 3f, F($"lured enemies were pulled toward the altar (mean distance {before:0.#} -> {afterLure:0.#}, knock travel {travel:0.#})"));
@@ -444,7 +448,7 @@ internal static class TaskmasterSelfTest
         for (var i = 0; items != null && i < items.Count; i++)
         {
             var item = items[i];
-            if (item == null || TaskUpgrades.ShyNavigator(item) == null) continue;
+            if (item == null || !TaskUpgrades.IsShy(item)) continue;
             shy++;
             first ??= item;
         }
@@ -624,7 +628,7 @@ internal static class TaskmasterSelfTest
         var forgiven = OrderSpare.Forgiven;
         var wrongs = OrderSpare.Wrongs;
         var rotate = 0;
-        for (var press = 0; press < 16 && OrderSpare.Forgiven == forgiven && !order!.isDespawning; press++)
+        for (var press = 0; press < 24 && OrderSpare.Forgiven == forgiven && !order!.isDespawning; press++)
         {
             var (seq, expected) = OrderNext(order);
             int pick;
@@ -636,6 +640,13 @@ internal static class TaskmasterSelfTest
             order.OnInteract(pillars[pick]);
             var pressSeq = seq;
             yield return WaitFor(() => OrderSpare.Wrongs > wrongs || OrderNext(order).Seq > pressSeq, 2.5f);
+            if (OrderSpare.Wrongs > wrongs && OrderSpare.Forgiven == forgiven && progress <= 0f)
+            {
+                wrongs = OrderSpare.Wrongs; // a wrong press with nothing to lose: no spare needed, try again
+                yield return 1.5f;
+                continue;
+            }
+
             if (OrderSpare.Wrongs > wrongs && OrderSpare.Forgiven == forgiven)
             {
                 // the wrong press is playing out; the spare puts the order back shortly
