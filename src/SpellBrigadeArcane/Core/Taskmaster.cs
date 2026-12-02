@@ -132,6 +132,7 @@ public static class TaskmasterRules
     public const float LureRadius = 18f;
     public const float LureSpeed = 11f;
     public const float LureSeconds = 1.3f;
+    public const float LureMaxSpeed = 45f;
 
     // --- Collect: treasure sniffer ----------------------------------------------------------------------------------
 

@@ -432,8 +432,12 @@ internal static class TaskUpgrades
             if (distance <= inner) continue;
             var p = enemy.transform.position;
             var (dx, dz) = TaskmasterRules.Direction(p.x, p.z, center.x, center.z);
-            var seconds = Math.Min(TaskmasterRules.LureSeconds, (distance - inner) / TaskmasterRules.LureSpeed);
-            if (!Knock(enemy, new Vector3(dx, 0f, dz), TaskmasterRules.LureSpeed, seconds)) continue;
+            var seconds = TaskmasterRules.LureSeconds;
+            var knock = enemy.GetComponentInChildren<KnockbackController>();
+            var multiplier = knock == null ? 1f : Math.Max(0.2f, knock.forceMultiplier);
+            // the game's knockback slows down as it goes: about twice the plain speed covers the distance
+            var speed = Math.Min(TaskmasterRules.LureMaxSpeed, 2f * (distance - inner) / seconds / multiplier);
+            if (!Knock(enemy, new Vector3(dx, 0f, dz), speed, seconds)) continue;
             Lured++;
             TaskFx.Tether(enemy.transform, center, seconds + 0.15f, tint);
         }
@@ -506,7 +510,7 @@ internal static class TaskUpgrades
         {
             var item = items[i];
             if (item == null || item.hasBeenPickedUp || !item.isActiveAndEnabled) continue;
-            var shy = item.GetComponentInChildren<CollectableScaredNavigator>();
+            var shy = ShyNavigator(item);
             if (shy == null) continue;
             var agent = shy.agent;
             if (Tamed.Add(item.GetInstanceID()))
@@ -526,6 +530,27 @@ internal static class TaskUpgrades
     }
 
     /// <summary>Shy (running-away) collectables get picked more often by the spawner.</summary>
+    /// <summary>The running-away navigator of a collectable, wherever it sits in its object (null if it has none).</summary>
+    private static bool _shyPartsLogged;
+
+    public static CollectableScaredNavigator? ShyNavigator(Component? c)
+    {
+        if (c == null) return null;
+        var nav = c.GetComponentInChildren<CollectableScaredNavigator>(true);
+        if (nav == null) nav = c.GetComponentInParent<CollectableScaredNavigator>();
+        if (nav == null && c.transform.root != null) nav = c.transform.root.GetComponentInChildren<CollectableScaredNavigator>(true);
+        if (nav == null && c.name.Contains("Scared") && !_shyPartsLogged)
+        {
+            var parts = new List<string>();
+            foreach (var comp in c.transform.root.GetComponentsInChildren<Component>(true))
+                if (comp != null) parts.Add($"{comp.gameObject.name}:{comp.GetIl2CppType().Name}");
+            _shyPartsLogged = true;
+            ModLog.Info("Taskmaster: a Scared collectable without a CollectableScaredNavigator; parts: " + string.Join(", ", parts));
+        }
+
+        return nav;
+    }
+
     private static void MoreShy(CollectObjectiveManager collect)
     {
         var list = collect.collectables;
@@ -535,7 +560,7 @@ internal static class TaskUpgrades
         {
             var entry = list[i];
             var prefab = entry.Prefab;
-            var shy = prefab != null && prefab.GetComponentInChildren<CollectableScaredNavigator>(true) != null;
+            var shy = prefab != null && (ShyNavigator(prefab) != null || prefab.name.Contains("Scared"));
             var before = entry.Chance;
             if (shy)
             {
@@ -668,7 +693,7 @@ internal static class TaskUpgrades
         public readonly List<(Renderer Renderer, MaterialPropertyBlock Original)> Tinted = new();
     }
 
-    private static readonly string[] TintProps = { "_BaseColor", "_Color", "_MainColor", "_TintColor" };
+    private static int _tintMisses;
 
     /// <summary>Greys the enemy's renderers through property blocks (the originals are kept to put back).</summary>
     private static void StoneTint(Enemy enemy, StoneHold held)
@@ -682,14 +707,26 @@ internal static class TaskUpgrades
             r.GetPropertyBlock(block);
             var any = false;
             var m = r.sharedMaterial;
-            foreach (var prop in TintProps)
+            var shader = m == null ? null : m.shader;
+            for (var p = 0; shader != null && p < shader.GetPropertyCount(); p++)
             {
-                if (m == null || !m.HasProperty(prop)) continue;
-                block.SetColor(prop, StoneTintColour);
-                any = true;
+                if (shader.GetPropertyType(p) != UnityEngine.Rendering.ShaderPropertyType.Color) continue;
+                var name = shader.GetPropertyName(p);
+                if (name.Contains("Emission")) block.SetColor(name, Color.black);
+                else if (name.Contains("Color") || name.Contains("Tint") || name.Contains("Albedo") || name.Contains("Base"))
+                {
+                    block.SetColor(name, StoneTintColour);
+                    any = true;
+                }
             }
 
-            if (m != null && m.HasProperty("_EmissionColor")) block.SetColor("_EmissionColor", Color.black);
+            if (!any && _tintMisses++ < 4)
+            {
+                var props = new List<string>();
+                for (var p = 0; shader != null && p < shader.GetPropertyCount(); p++) props.Add($"{shader.GetPropertyName(p)}:{shader.GetPropertyType(p)}");
+                ModLog.Info($"Taskmaster: no colour to grey on {r.name} ({r.GetIl2CppType().Name}, shader {(shader == null ? "?" : shader.name)}): {string.Join(", ", props)}");
+            }
+
             if (!any) continue;
             r.SetPropertyBlock(block);
             held.Tinted.Add((r, original));
@@ -759,7 +796,7 @@ internal static class TaskUpgrades
                 ModLog.ErrorThrottled("taskmaster-stone-tint", ex, now);
             }
 
-            if (Stoned < 3) ModLog.Info($"Taskmaster: stone tint on {hold.Tinted.Count} renderer(s) of a {enemy.EnemyType}.");
+            if (Stoned < 3) ModLog.Info($"Taskmaster: stone tint on {hold.Tinted.Count} of {enemy.GetComponentsInChildren<Renderer>().Count} renderer(s) of a {enemy.EnemyType}.");
             Stone[key] = hold;
             hit++;
             Stoned++;

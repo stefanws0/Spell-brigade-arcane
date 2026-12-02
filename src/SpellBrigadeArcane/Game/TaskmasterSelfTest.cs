@@ -444,7 +444,7 @@ internal static class TaskmasterSelfTest
         for (var i = 0; items != null && i < items.Count; i++)
         {
             var item = items[i];
-            if (item == null || item.GetComponentInChildren<CollectableScaredNavigator>(true) == null) continue;
+            if (item == null || TaskUpgrades.ShyNavigator(item) == null) continue;
             shy++;
             first ??= item;
         }
@@ -634,7 +634,8 @@ internal static class TaskmasterSelfTest
             var progress = order.completionTracker == null ? -1f : order.completionTracker.CurrentProgress;
             Mark(F($"press pillar {pick} at step {seq} (expected {expected}, progress {progress:0.##})"));
             order.OnInteract(pillars[pick]);
-            yield return 0.5f;
+            var pressSeq = seq;
+            yield return WaitFor(() => OrderSpare.Wrongs > wrongs || OrderNext(order).Seq > pressSeq, 2.5f);
             if (OrderSpare.Wrongs > wrongs && OrderSpare.Forgiven == forgiven)
             {
                 // the wrong press is playing out; the spare puts the order back shortly
@@ -648,10 +649,13 @@ internal static class TaskmasterSelfTest
                 var progressAfter = order.completionTracker == null ? -1f : order.completionTracker.CurrentProgress;
                 Check(seqAfter == seq, $"the forgiven press kept the order at step {seq} (now {seqAfter})");
                 Check(Math.Abs(progressAfter - progress) < 0.01f, F($"the progress bar is back ({progress:0.##} -> {progressAfter:0.##})"));
+                var lit = 0;
+                foreach (var p in pillars) if (p != null && p.state == OrderObjectiveInteractableState.Correct) lit++;
+                Check(lit >= seq, $"the pillars lit before are lit again ({lit}, step {seq})");
                 break;
             }
 
-            yield return 1f;
+            yield return 0.5f;
         }
 
         if (Check(OrderSpare.Forgiven > forgiven, $"one wrong pillar was forgiven ({OrderSpare.Forgiven}, {OrderSpare.Wrongs} wrong)"))

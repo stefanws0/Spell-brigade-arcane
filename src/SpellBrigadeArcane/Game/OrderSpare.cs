@@ -28,6 +28,8 @@ internal static class OrderSpare
     private static float _restoreAt;
     private static readonly HashSet<int> Spent = new();
     private static int _objective;
+    private static bool _incorrectSeen;
+    private static float _lastWrongAt = -100f;
 
     /// <summary>Self-test: forgiven wrong pillars, wrong pillars seen (progress drops), when the last one was forgiven.</summary>
     public static int Forgiven;
@@ -37,6 +39,8 @@ internal static class OrderSpare
     public static void Clear()
     {
         _last = null;
+        _incorrectSeen = false;
+        _lastWrongAt = -100f;
         _pending = null;
         Spent.Clear();
     }
@@ -60,24 +64,36 @@ internal static class OrderSpare
         var tracker = order.completionTracker;
         if (tracker == null || order.currentOrderDeterminer == null) return;
         var progress = tracker.CurrentProgress;
-        if (_last != null && progress < _last.Progress - 0.01f && !tracker.IsCompleted())
+        var incorrect = false;
+        var pillars = order.interactableObjects;
+        for (var i = 0; pillars != null && i < pillars.Count; i++)
+            if (pillars[i] != null && pillars[i].state == OrderObjectiveInteractableState.Incorrect) incorrect = true;
+        var newlyIncorrect = incorrect && !_incorrectSeen;
+        _incorrectSeen = incorrect;
+        var dropped = _last != null && progress < _last.Progress - 0.01f;
+        if ((newlyIncorrect || dropped) && now - _lastWrongAt > 1.5f && !tracker.IsCompleted())
         {
+            _lastWrongAt = now;
             Wrongs++;
-            if (!Spent.Contains(id) && _last.Progress > 0f)
+            if (!Spent.Contains(id) && _last != null && (_last.Progress > 0f || _last.Seq > 0))
             {
                 Spent.Add(id);
                 _pending = _last;
                 _restoreAt = now + TaskmasterRules.SpareRestoreDelay;
                 LastForgivenAt = Time.unscaledTime;
-                ModLog.Info(FormattableString.Invariant($"Taskmaster: wrong pillar at progress {_last.Progress:0.##} (step {_last.Seq}); the spare mistake puts it back in {TaskmasterRules.SpareRestoreDelay:0.#} s."));
+                ModLog.Info(FormattableString.Invariant($"Taskmaster: wrong pillar at progress {_last.Progress:0.##} (step {_last.Seq}, {_last.Lit.Count} lit); the spare mistake puts it back in {TaskmasterRules.SpareRestoreDelay:0.#} s."));
                 _last = null;
                 return;
             }
 
-            ModLog.Info("Taskmaster: wrong pillar, no spare mistake left; the order resets as usual.");
+            ModLog.Info("Taskmaster: wrong pillar, no spare mistake left (or nothing to lose); the order resets as usual.");
+            _last = null;
         }
 
-        _last = Take(order, progress);
+        if (now - _lastWrongAt < 1.5f) return; // let the game's reset settle before noting the order again
+        var shot = Take(order, progress);
+        // a press that drops the step without raising the progress is a wrong press still playing out: keep the old note
+        if (shot != null && (_last == null || shot.Seq >= _last.Seq || shot.Progress > _last.Progress + 0.01f)) _last = shot;
     }
 
     private static Snapshot? Take(OrderObjective order, float progress)
@@ -142,6 +158,7 @@ internal static class OrderSpare
             var now = order.completionTracker == null ? -1f : order.completionTracker.CurrentProgress;
             ModLog.Info(FormattableString.Invariant($"Taskmaster: wrong pillar forgiven (spare mistake used): step {shot.Seq}, progress {now:0.##} (was {shot.Progress:0.##}), {shot.Lit.Count} pillar(s) lit again, fence {shot.Fence.Count} pillar(s)."));
             _last = Take(order, order.completionTracker == null ? shot.Progress : order.completionTracker.CurrentProgress);
+            _lastWrongAt = -100f;
         }
         catch (Exception ex)
         {
