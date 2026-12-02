@@ -10,16 +10,13 @@ using UnityEngine;
 using Object = UnityEngine.Object;
 
 /// <summary>
-/// The seventh tier's damage enchantments, on <c>EnemyHealthContainer.TakeDamage(float, DamageInfo, bool)</c> (the method
+/// The seventh tier's damage enchantment (Minionmancer), on <c>EnemyHealthContainer.TakeDamage(float, DamageInfo, bool)</c> (the method
 /// Long Shot and Hoarder Charm patch too):
 /// <list type="bullet">
 /// <item>Minionmancer levels: the local player's Summon and Turret hits deal more Damage.</item>
 /// <item>Bloodthirst (Minionmancer's Mastery): a kill by a summon or turret gives it a stack: +10% size and Damage, up to
 /// 5, until it expires. Hits carry no minion, so a Summon kill goes to the owner's summon nearest the enemy and a Turret
 /// kill to the owner's current turret.</item>
-/// <item>Overkill levels: the local player's hits on elites and bosses deal more Damage.</item>
-/// <item>Trophy Hunter (Overkill's Mastery): every elite or boss the local player kills (their summons and turrets
-/// included) is a trophy, +3% Damage on all their hits for the rest of the mission, up to 20.</item>
 /// </list>
 /// The prefix runs before the other mods' prefixes (high priority), so Hoarder Charm judges the final damage; kills are
 /// read in a postfix, so a hit Hoarder Charm turned into a charm is never counted as a kill.
@@ -36,16 +33,12 @@ internal static class TierSevenHook
     private static readonly Dictionary<int, Vector3> BaseScales = new();
     private static readonly Dictionary<int, Transform> Minions = new();
     private static readonly List<(int Id, float X, float Z)> SummonSpots = new();
-    private static readonly Dictionary<int, bool> EliteCache = new();
 
     private static bool _installTried;
     private static bool _installed;
     private static bool _active;
     private static bool _bloodthirst;
-    private static bool _trophyHunter;
-    private static int _trophies;
     private static float _minionPercent;
-    private static float _elitePercent;
     private static ulong _localClientId;
     private static int _turretId;
     private static int _missionId;
@@ -55,7 +48,6 @@ internal static class TierSevenHook
     // Set by the prefix for the postfix of the same call (TakeDamage doesn't nest).
     private static EnemyHealthContainer? _pendingTarget;
     private static int _pendingMinion;
-    private static bool _pendingElite;
 
     private static int _scaledHits;
     private static int _kills;
@@ -65,11 +57,9 @@ internal static class TierSevenHook
     {
         var identity = MissionBonuses.Identity;
         _minionPercent = MissionBonuses.MinionDamagePercent;
-        _elitePercent = MissionBonuses.EliteDamagePercent;
         _bloodthirst = MissionBonuses.BloodthirstActive;
-        _trophyHunter = MissionBonuses.TrophyHunterActive;
         var wanted = identity != null && _errors < MaxErrors &&
-                     (_minionPercent > 0f || _elitePercent > 0f || _bloodthirst || _trophyHunter);
+                     (_minionPercent > 0f || _bloodthirst);
         if (!wanted)
         {
             if (_active) EndMission();
@@ -110,13 +100,13 @@ internal static class TierSevenHook
                 new[] { typeof(float), typeof(DamageInfo), typeof(bool) }, null);
             if (method == null)
             {
-                ModLog.Warn($"TierSeven: {label} not found in this game version; Minionmancer and Overkill do nothing.");
+                ModLog.Warn($"TierSeven: {label} not found in this game version; Minionmancer does nothing.");
                 return;
             }
 
             if (!NativeCode.CanPatch(method, label, out var why))
             {
-                ModLog.Warn($"TierSeven: not patching {label}: {why}. Minionmancer and Overkill do nothing.");
+                ModLog.Warn($"TierSeven: not patching {label}: {why}. Minionmancer does nothing.");
                 return;
             }
 
@@ -130,7 +120,7 @@ internal static class TierSevenHook
         }
         catch (Exception ex)
         {
-            ModLog.Warn($"TierSeven: could not patch {label}: {ex.GetType().Name}: {ex.Message}. Minionmancer and Overkill do nothing.");
+            ModLog.Warn($"TierSeven: could not patch {label}: {ex.GetType().Name}: {ex.Message}. Minionmancer does nothing.");
         }
     }
 
@@ -150,23 +140,20 @@ internal static class TierSevenHook
             var fromTurret = spellHit != null && spell == SpellType.Turret;
             var fromMinion = fromSummon || fromTurret;
             var minion = fromMinion && _bloodthirst ? CreditMinion(fromSummon, __instance.transform.position) : 0;
-            var onElite = (_elitePercent > 0f || _trophyHunter) && IsElite(__instance);
-            var trophies = _trophyHunter ? _trophies : 0;
 
             var before = amount;
-            amount = TierSeven.ScaleHit(amount, fromMinion, _minionPercent, onElite, _elitePercent, Stacks.Get(minion), trophies);
+            amount = TierSeven.ScaleHit(amount, fromMinion, _minionPercent, Stacks.Get(minion));
             if (!amount.Equals(before))
             {
                 if (_scaledHits < LoggedEvents)
-                    ModLog.Info(FormattableString.Invariant($"TierSeven: {spell} hit{(onElite ? " on an elite" : "")}: {before:0.#} -> {amount:0.#} ({Stacks.Get(minion)} stack(s), {trophies} trophy(ies))."));
+                    ModLog.Info(FormattableString.Invariant($"TierSeven: {spell} hit: {before:0.#} -> {amount:0.#} ({Stacks.Get(minion)} stack(s))."));
                 _scaledHits++;
             }
 
-            var wantsKill = (_bloodthirst && minion != 0) || (_trophyHunter && onElite);
+            var wantsKill = _bloodthirst && minion != 0;
             if (!wantsKill || !(__instance.CurrentHealth > 0f)) return;
             _pendingTarget = __instance;
             _pendingMinion = minion;
-            _pendingElite = onElite;
         }
         catch (Exception ex)
         {
@@ -174,7 +161,7 @@ internal static class TierSevenHook
         }
     }
 
-    /// <summary>After every enemy TakeDamage on this PC: on a kill, Bloodthirst's stack and Trophy Hunter's trophy. Never throws.</summary>
+    /// <summary>After every enemy TakeDamage on this PC: on a kill, Bloodthirst's stack. Never throws.</summary>
     private static void Postfix(EnemyHealthContainer __instance)
     {
         var target = _pendingTarget;
@@ -185,11 +172,6 @@ internal static class TierSevenHook
             if (!__instance.IsHealthZero()) return; // not a kill (or Hoarder Charm turned it into a charm)
             _kills++;
             if (_pendingMinion != 0) Grow(_pendingMinion);
-            if (_trophyHunter && _pendingElite && _trophies < TierSeven.MaxTrophies)
-            {
-                _trophies++;
-                ModLog.Info(FormattableString.Invariant($"TierSeven: Trophy Hunter: trophy {_trophies}, +{TierSeven.TrophyPercent(_trophies):0}% Damage this mission."));
-            }
         }
         catch (Exception ex)
         {
@@ -252,22 +234,6 @@ internal static class TierSevenHook
         foreach (var id in gone) BaseScales.Remove(id);
     }
 
-    /// <summary>Bosses, and the game's elite enemy types. Cached per enemy for the mission.</summary>
-    private static bool IsElite(EnemyHealthContainer health)
-    {
-        var id = health.GetInstanceID();
-        if (EliteCache.TryGetValue(id, out var elite)) return elite;
-        elite = health.IsBoss;
-        if (!elite)
-        {
-            var enemy = health.GetComponent<Enemy>();
-            elite = enemy != null && TierSeven.IsEliteType(enemy.EnemyType.ToString());
-        }
-
-        EliteCache[id] = elite;
-        return elite;
-    }
-
     private static void Fail(Exception ex)
     {
         _errors++;
@@ -279,11 +245,10 @@ internal static class TierSevenHook
 
     private static void EndMission()
     {
-        if (_scaledHits > 0 || _kills > 0 || _trophies > 0)
-            ModLog.Info($"TierSeven: this mission {_scaledHits} hit(s) scaled, {_kills} kill(s) seen, {_trophies} trophy(ies).");
+        if (_scaledHits > 0 || _kills > 0)
+            ModLog.Info($"TierSeven: this mission {_scaledHits} hit(s) scaled, {_kills} kill(s) seen.");
         _scaledHits = 0;
         _kills = 0;
-        _trophies = 0;
         _missionId = 0;
         _turretId = 0;
         _pendingTarget = null;
@@ -291,6 +256,5 @@ internal static class TierSevenHook
         BaseScales.Clear();
         Minions.Clear();
         SummonSpots.Clear();
-        EliteCache.Clear();
     }
 }

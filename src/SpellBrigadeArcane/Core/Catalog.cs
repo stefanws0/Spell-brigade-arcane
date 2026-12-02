@@ -17,7 +17,9 @@ public enum ArcaneId
     Collector,
     Taskmaster,
     Minionmancer,
+    /// <summary>Removed 30 Nov (replaced by Gamble); kept only as a save key so its levels are refunded on load.</summary>
     Overkill,
+    Gamble,
 }
 
 /// <summary>
@@ -26,13 +28,17 @@ public enum ArcaneId
 /// </summary>
 public sealed class StatGain
 {
-    public StatGain(string stat, float totalPercent, string label, bool isGameStat = true)
+    public StatGain(string stat, float totalPercent, string label, bool isGameStat = true, bool isCount = false)
     {
         Stat = stat;
         TotalPercent = totalPercent;
         Label = label;
         IsGameStat = isGameStat;
+        IsCount = isCount;
     }
+
+    /// <summary>A plain count (e.g. Gamble's gambles per mission, "+3"), not a percentage; <see cref="TotalPercent"/> holds the count at the last stat level.</summary>
+    public bool IsCount { get; }
 
     public string Stat { get; }
 
@@ -76,6 +82,9 @@ public sealed class EnchantmentDef
 
     /// <summary>Shown in its column but not for sale yet (its effect isn't built).</summary>
     public bool ComingSoon { get; }
+
+    /// <summary>The stat levels are for sale but the Mastery level isn't yet (it has no effect so far).</summary>
+    public bool MasteryLocked { get; init; }
 
     public string Name { get; }
 
@@ -149,22 +158,25 @@ public static class Catalog
             "A <b>bird</b> flies out to grab XP orbs beyond your reach and brings them to you. Each level makes the orbs it brings worth more, and it carries more per trip at levels 3 and 5.",
             "Collector Mastery",
             "Coming soon.",
-            maxLevel, new StatGain(CollectorRules.OrbValueStat, 25f, "Collector Orb Value", isGameStat: false)),
+            maxLevel, new StatGain(CollectorRules.OrbValueStat, 25f, "Collector Orb Value", isGameStat: false))
+        {
+            MasteryLocked = true, // 0.6.0: the Collector Mastery slot is still open (Stefan, 29 Nov)
+        },
         new EnchantmentDef(ArcaneId.Taskmaster, SeventhTier, true, "Taskmaster",
             "Side objectives <b>progress faster</b>: circles fill, bars charge and herded llamas walk faster.",
             "Taskmaster",
             "Every side objective gets its own helper. <i>Coming soon.</i>",
             maxLevel, new StatGain("TaskmasterProgress", 25f, "Objective Progress", isGameStat: false)),
-        new EnchantmentDef(ArcaneId.Minionmancer, SeventhTier, false, "Minionmancer",
+        new EnchantmentDef(ArcaneId.Minionmancer, SeventhTier, true, "Minionmancer", // locked for 0.6.0 (Stefan, 30 Nov): first release is Collector + Gamble
             "Your <b>summons and turrets</b> deal more Damage.",
             "Bloodthirst",
             FormattableString.Invariant($"Each kill makes that summon or turret <b>{TierSeven.PerStack * 100f:0}% bigger and stronger</b>, up to {TierSeven.MaxStacks} times, until it expires."),
             maxLevel, new StatGain(TierSeven.MinionDamageStat, 30f, "Summon & Turret Damage", isGameStat: false)),
-        new EnchantmentDef(ArcaneId.Overkill, SeventhTier, false, "Overkill",
-            "You deal more Damage to <b>elites</b> and <b>bosses</b>.",
-            "Trophy Hunter",
-            FormattableString.Invariant($"Every <b>elite or boss</b> you kill is a trophy: <b>+{TierSeven.PercentPerTrophy:0}% Damage</b> for the rest of the mission, up to {TierSeven.MaxTrophies} trophies."),
-            maxLevel, new StatGain(TierSeven.EliteDamageStat, 25f, "Damage to Elites & Bosses", isGameStat: false)),
+        new EnchantmentDef(ArcaneId.Gamble, SeventhTier, false, "Gamble",
+            "A <b>slot machine</b> on level-ups: pull the lever and every stat card spins, landing <b>one rarity up</b> or <b>one down</b>. Each level gives 1 more pull per mission.",
+            "Loaded Dice",
+            FormattableString.Invariant($"Every gamble is <b>{Gamble.MasteryBonus * 100f:0}% more likely</b> to win."),
+            maxLevel, new StatGain(Gamble.ChargesStat, Gamble.MaxCharges, "Pulls per Mission", isGameStat: false, isCount: true)),
     };
 
     public static EnchantmentDef Get(IReadOnlyList<EnchantmentDef> all, ArcaneId id) => all.First(d => d.Id == id);

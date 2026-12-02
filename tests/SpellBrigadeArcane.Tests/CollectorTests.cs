@@ -181,6 +181,21 @@ public class SeventhTierTests
     }
 
     [Fact]
+    public void CollectorMastery_IsNotForSaleButTheStatLevelsAre()
+    {
+        var def = Catalog.Get(Defs, ArcaneId.Collector);
+        Assert.True(def.MasteryLocked);
+        for (var level = 0; level < def.MaxLevel - 1; level++)
+            Assert.Equal(BuyResult.Ok, new ButtonView(level, def.MaxLevel, def.MasteryRevealLevel, true, 99999, 10, false, true).Check);
+        var last = new ButtonView(def.MaxLevel - 1, def.MaxLevel, def.MasteryRevealLevel, true, 99999, 10, false, true);
+        Assert.Equal(BuyResult.Locked, last.Check);
+        Assert.True(last.NotForSale);
+        var maxed = new ButtonView(def.MaxLevel, def.MaxLevel, def.MasteryRevealLevel, true, 99999, 10, false, true);
+        Assert.Equal(BuyResult.Maxed, maxed.Check); // an old save that already has it stays maxed
+        Assert.False(Catalog.Get(Defs, ArcaneId.Gamble).MasteryLocked);
+    }
+
+    [Fact]
     public void ComingSoon_IsLockedEvenWhenUnlocked()
     {
         var p = new Progress(Defs);

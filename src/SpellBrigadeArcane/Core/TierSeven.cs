@@ -4,16 +4,13 @@ using System;
 using System.Collections.Generic;
 
 /// <summary>
-/// Numbers and rules of the seventh tier's damage enchantments (spec 29 Nov): Minionmancer (summon and turret Damage,
-/// Mastery Bloodthirst) and Overkill (Damage to elites, Mastery Trophy Hunter). Pure logic; the patch is Game/TierSevenHook.
+/// Numbers and rules of the seventh tier's damage enchantment (spec 29 Nov): Minionmancer (summon and turret Damage,
+/// Mastery Bloodthirst). Pure logic; the patch is Game/TierSevenHook. (Overkill was replaced by Gamble on 30 Nov.)
 /// </summary>
 public static class TierSeven
 {
     /// <summary>Minionmancer's stat levels: the mod's own stat, applied to hits from the owner's summons and turrets.</summary>
     public const string MinionDamageStat = "MinionDamage";
-
-    /// <summary>Overkill's stat levels: the mod's own stat, applied to the owner's hits on elites and bosses.</summary>
-    public const string EliteDamageStat = "EliteDamage";
 
     /// <summary>Bloodthirst: the most kill stacks one summon or turret can hold.</summary>
     public const int MaxStacks = 5;
@@ -21,36 +18,21 @@ public static class TierSeven
     /// <summary>Bloodthirst: size and Damage per stack, as a fraction (0.10 = +10%).</summary>
     public const float PerStack = 0.10f;
 
-    /// <summary>Trophy Hunter: Damage per trophy (an elite or boss you killed this mission), in percent points.</summary>
-    public const float PercentPerTrophy = 3f;
-
-    /// <summary>Trophy Hunter: the most trophies that count (20 × 3% = +60%).</summary>
-    public const int MaxTrophies = 20;
-
-    /// <summary>Trophy Hunter's Damage bonus in percent points for a trophy count (clamped to 0..<see cref="MaxTrophies"/>).</summary>
-    public static float TrophyPercent(int trophies) => PercentPerTrophy * Math.Clamp(trophies, 0, MaxTrophies);
-
     /// <summary>Bloodthirst's Damage and size multiplier for a stack count (clamped to 0..<see cref="MaxStacks"/>).</summary>
     public static float StackMultiplier(int stacks) => 1f + PerStack * Math.Clamp(stacks, 0, MaxStacks);
 
     /// <summary>
-    /// A hit's damage after the seventh tier: × (1 + minion%) for summon/turret hits, × (1 + elite%) on elites, ×
-    /// Bloodthirst's stack multiplier, and × (1 + trophy%) on every hit. Percents are percent points (25 = +25%). Bad
-    /// input leaves the amount alone: the patch must never make a hit worse or break one.
+    /// A summon or turret hit's damage after Minionmancer: × (1 + minion%) × Bloodthirst's stack multiplier. Percents are
+    /// percent points (25 = +25%). Bad input leaves the amount alone: the patch must never make a hit worse or break one.
     /// </summary>
-    public static float ScaleHit(float amount, bool fromMinion, float minionPercent, bool onElite, float elitePercent, int stacks, int trophies = 0)
+    public static float ScaleHit(float amount, bool fromMinion, float minionPercent, int stacks)
     {
-        if (!(amount > 0f) || !float.IsFinite(amount)) return amount;
-        var factor = 1f + TrophyPercent(trophies) / 100f;
-        if (fromMinion && minionPercent > 0f && float.IsFinite(minionPercent)) factor *= 1f + minionPercent / 100f;
-        if (onElite && elitePercent > 0f && float.IsFinite(elitePercent)) factor *= 1f + elitePercent / 100f;
-        if (fromMinion) factor *= StackMultiplier(stacks);
+        if (!(amount > 0f) || !float.IsFinite(amount) || !fromMinion) return amount;
+        var factor = StackMultiplier(stacks);
+        if (minionPercent > 0f && float.IsFinite(minionPercent)) factor *= 1f + minionPercent / 100f;
         var scaled = amount * factor;
         return float.IsFinite(scaled) && scaled >= amount ? scaled : amount;
     }
-
-    /// <summary>The game's elites are their own enemy types (EliteTeethyWorm, EliteExplodingTick, EliteBuffer).</summary>
-    public static bool IsEliteType(string? enemyType) => enemyType != null && enemyType.StartsWith("Elite", StringComparison.Ordinal);
 
     /// <summary>
     /// The candidate nearest to (<paramref name="x"/>, <paramref name="z"/>) on the ground plane within

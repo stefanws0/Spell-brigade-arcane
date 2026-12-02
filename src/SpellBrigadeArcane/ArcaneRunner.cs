@@ -14,6 +14,22 @@ public class ArcaneRunner : MonoBehaviour
     {
     }
 
+    /// <summary>The injected runner (for coroutines).</summary>
+    internal static ArcaneRunner? Instance { get; set; }
+
+    /// <summary>After the game's own Update code: keeps the cards under spinning reels switched off.</summary>
+    public void LateUpdate()
+    {
+        try
+        {
+            GambleShop.KeepCardsHidden();
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("gamble-late", ex, Time.unscaledTime);
+        }
+    }
+
     public void Update()
     {
         var now = Time.unscaledTime;
@@ -65,10 +81,11 @@ public class ArcaneRunner : MonoBehaviour
 
         try
         {
+            GambleShop.Update(now);
         }
         catch (Exception ex)
         {
-            ModLog.ErrorThrottled("hoarder-charm-update", ex, now);
+            ModLog.ErrorThrottled("gamble-shop", ex, now);
         }
 
         try

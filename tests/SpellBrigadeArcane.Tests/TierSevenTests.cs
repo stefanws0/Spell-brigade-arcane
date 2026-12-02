@@ -17,26 +17,20 @@ public class TierSevenTests
     [Fact]
     public void ScaleHit_MinionBonusOnlyForMinionHits()
     {
-        Assert.Equal(130f, TierSeven.ScaleHit(100f, true, 30f, false, 25f, 0), 3);
-        Assert.Equal(100f, TierSeven.ScaleHit(100f, false, 30f, false, 25f, 0), 3);
-    }
-
-    [Fact]
-    public void ScaleHit_EliteBonusOnlyOnElites()
-    {
-        Assert.Equal(125f, TierSeven.ScaleHit(100f, false, 30f, true, 25f, 0), 3);
+        Assert.Equal(130f, TierSeven.ScaleHit(100f, true, 30f, 0), 3);
+        Assert.Equal(100f, TierSeven.ScaleHit(100f, false, 30f, 0), 3);
     }
 
     [Fact]
     public void ScaleHit_StacksMultiply()
     {
-        // 100 × 1.3 (minion) × 1.25 (elite) × 1.5 (5 stacks)
-        Assert.Equal(243.75f, TierSeven.ScaleHit(100f, true, 30f, true, 25f, 5), 2);
+        // 100 × 1.3 (minion) × 1.5 (5 stacks)
+        Assert.Equal(195f, TierSeven.ScaleHit(100f, true, 30f, 5), 2);
     }
 
     [Fact]
     public void ScaleHit_StacksIgnoredForNonMinionHits() =>
-        Assert.Equal(100f, TierSeven.ScaleHit(100f, false, 0f, false, 0f, 5), 3);
+        Assert.Equal(100f, TierSeven.ScaleHit(100f, false, 0f, 5), 3);
 
     [Theory]
     [InlineData(0f)]
@@ -44,35 +38,11 @@ public class TierSevenTests
     [InlineData(float.NaN)]
     [InlineData(float.PositiveInfinity)]
     public void ScaleHit_LeavesBadAmountsAlone(float amount) =>
-        Assert.Equal(amount, TierSeven.ScaleHit(amount, true, 30f, true, 25f, 5));
+        Assert.Equal(amount, TierSeven.ScaleHit(amount, true, 30f, 5));
 
     [Fact]
     public void ScaleHit_NeverLowersAHit() =>
-        Assert.Equal(100f, TierSeven.ScaleHit(100f, true, -50f, true, float.NaN, 0), 3);
-
-    [Theory]
-    [InlineData(0, 0f)]
-    [InlineData(1, 3f)]
-    [InlineData(20, 60f)]
-    [InlineData(35, 60f)]
-    [InlineData(-2, 0f)]
-    public void TrophyPercent_IsThreePerTrophyUpToTwenty(int trophies, float expected) =>
-        Assert.Equal(expected, TierSeven.TrophyPercent(trophies), 3);
-
-    [Fact]
-    public void ScaleHit_TrophiesBoostEveryHit()
-    {
-        Assert.Equal(115f, TierSeven.ScaleHit(100f, false, 0f, false, 0f, 0, trophies: 5), 3);
-        // 100 × 1.15 (trophies) × 1.25 (elite)
-        Assert.Equal(143.75f, TierSeven.ScaleHit(100f, false, 0f, true, 25f, 0, trophies: 5), 2);
-    }
-
-    [Theory]
-    [InlineData("EliteTeethyWorm", true)]
-    [InlineData("EliteBuffer", true)]
-    [InlineData("Crablodon", false)]
-    [InlineData(null, false)]
-    public void IsEliteType(string? type, bool expected) => Assert.Equal(expected, TierSeven.IsEliteType(type));
+        Assert.Equal(100f, TierSeven.ScaleHit(100f, true, -50f, 0), 3);
 
     [Fact]
     public void Nearest_PicksClosestWithinReach()
