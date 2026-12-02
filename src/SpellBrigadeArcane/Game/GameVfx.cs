@@ -193,7 +193,7 @@ internal static class GameVfx
     public static Color Map(Color c, Color tint, bool bright = false)
     {
         var v = Math.Max(c.r, Math.Max(c.g, c.b));
-        if (bright) v = Math.Max(v, 1.6f); // glow (HDR) instead of the source's dark shade
+        if (bright) v = Math.Max(v, 2.5f); // glow (HDR) instead of the source's dark shade
         var t = Math.Max(tint.r, Math.Max(tint.g, tint.b));
         var k = t > 0.001f ? v / t : 0f;
         return new Color(tint.r * k, tint.g * k, tint.b * k, c.a);
@@ -298,7 +298,7 @@ internal static class GameVfx
     /// <summary>A copy of the game's animated lightning line (optionally recoloured), active, with two points. Null if not loaded.</summary>
     public static LineRenderer? LightningLine(Color? tint, float width)
     {
-        var copy = Copy(Lightning, tint);
+        var copy = Copy(Lightning, tint, tint != null);
         if (copy == null) return null;
         var line = copy.GetComponentInChildren<LineRenderer>(true);
         if (line == null)

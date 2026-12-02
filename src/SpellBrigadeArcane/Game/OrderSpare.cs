@@ -156,7 +156,10 @@ internal static class OrderSpare
                 if (pillars == null || i >= pillars.Count || pillars[i] == null) continue;
                 pillars[i].SetStateRpc(OrderObjectiveInteractableState.Correct, false);
                 var at = pillars[i].transform.position;
-                if (GameVfx.Play(GameVfx.Burst, at + Vector3.up * 0.5f, 3f, 1.5f, TaskFx.Gold) == null)
+                // r18 review: the burst alone wasn't visible next to the pillar's own green glow
+                GameVfx.Play(GameVfx.MagicCircle, at + Vector3.up * 0.05f, 2.2f, 1.6f, TaskFx.Gold, true);
+                GameVfx.Play(GameVfx.Burst, at + Vector3.up * 0.5f, 3f, 1.5f, TaskFx.Gold, true);
+                if (GameVfx.Play(GameVfx.Shockwave, at, 3.5f, 1.5f, TaskFx.Gold, true, GameVfx.ShockwaveDrops) == null)
                 {
                     TaskFx.Ring(at, 0.5f, 4f, 0.9f, TaskFx.Gold, 0.3f);
                     TaskFx.Ring(at, 0.4f, 2.5f, 0.6f, Color.white, 0.2f);

@@ -270,7 +270,9 @@ internal static class TaskUpgrades
                 ModLog.WarnOnce("tm-kick-feedback", $"Taskmaster: the kick's feedback failed ({ex.GetType().Name}: {ex.Message}).");
             }
 
-            if (GameVfx.Play(GameVfx.Shockwave, c, 3f, 1.5f, TaskFx.Gold, GameVfx.ShockwaveDrops) == null) TaskFx.Ring(c, 0.4f, 2f, 0.4f, TaskFx.Gold, 0.15f);
+            // r18 review: the small shockwave alone didn't read; a bright ring plus the core's own push burst
+            if (GameVfx.Play(GameVfx.Shockwave, c, 4f, 1.5f, TaskFx.Gold, true, GameVfx.ShockwaveDrops) == null) TaskFx.Ring(c, 0.4f, 2f, 0.4f, TaskFx.Gold, 0.15f);
+            GameVfx.Play(GameVfx.Burst, c + Vector3.up * 0.4f, 2.5f, 1.5f, TaskFx.Gold, true);
             Kicks++;
             if (Kicks <= 3) ModLog.Info(FormattableString.Invariant($"Taskmaster: a crab goalkeeper kicked core {id} into the zone ({fromCenter:0.#} from its centre)."));
         }

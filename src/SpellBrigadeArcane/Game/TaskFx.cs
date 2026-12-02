@@ -119,8 +119,10 @@ internal static class TaskFx
     {
         try
         {
-            var line = GameVfx.LightningLine(color, 0.8f) ?? Line("TaskmasterTether", 2, 0.18f, color, false);
+            var game = GameVfx.LightningLine(color, 1.1f);
+            var line = game ?? Line("TaskmasterTether", TetherPoints, 0.18f, color, false);
             if (line == null) return;
+            line.positionCount = TetherPoints; // r18 review: a two-point tether was the old straight hairline
             Tethers.Add((line, target, anchor + Vector3.up * 0.6f, Time.time, Math.Max(0.1f, seconds), color));
         }
         catch (Exception ex)
@@ -128,6 +130,9 @@ internal static class TaskFx
             ModLog.WarnOnce("taskfx-tether", $"Taskmaster: a tether effect failed ({ex.GetType().Name}: {ex.Message}).");
         }
     }
+
+    private const int TetherPoints = 7;
+    private static readonly System.Random TetherRng = new();
 
     private static void UpdateTethers(float now)
     {
@@ -142,8 +147,15 @@ internal static class TaskFx
                 continue;
             }
 
-            t.Line.SetPosition(0, t.Target.position + Vector3.up * 0.6f);
-            t.Line.SetPosition(1, t.Anchor);
+            var from = t.Target.position + Vector3.up * 0.6f;
+            var last = TetherPoints - 1;
+            for (var p = 0; p <= last; p++)
+            {
+                var q = Vector3.Lerp(from, t.Anchor, p / (float)last);
+                if (p > 0 && p < last)
+                    q += new Vector3((float)TetherRng.NextDouble() - 0.5f, ((float)TetherRng.NextDouble() - 0.5f) * 0.4f, (float)TetherRng.NextDouble() - 0.5f) * 0.7f;
+                t.Line.SetPosition(p, q);
+            }
             var c = t.Color;
             c.a = 1f - k * k;
             t.Line.startColor = c;

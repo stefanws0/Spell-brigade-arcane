@@ -260,13 +260,23 @@ internal static class TaskmasterSelfTest
         return n == 0 ? float.NaN : sum / n;
     }
 
-    private static float MeanDistance(List<Enemy> enemies, Vector3 to)
+    /// <param name="goneAt">null: skip dead or pooled enemies; else count them at this distance (sacrificed = at the altar).</param>
+    private static float MeanDistance(List<Enemy> enemies, Vector3 to, float? goneAt = null)
     {
         var sum = 0f;
         var n = 0;
         foreach (var e in enemies)
         {
-            if (e == null) continue;
+            var h = e == null || e.WasCollected ? null : Health(e);
+            if (e == null || e.WasCollected || !e.gameObject.activeInHierarchy || h == null || h.CurrentHealth <= 0f)
+            {
+                // r18: a pooled enemy sits far away, which read as "pushed away from the altar"
+                if (goneAt == null) continue;
+                sum += goneAt.Value;
+                n++;
+                continue;
+            }
+
             var p = e.transform.position;
             sum += TaskmasterRules.Distance(p.x, p.z, to.x, to.z);
             n++;
@@ -353,7 +363,7 @@ internal static class TaskmasterSelfTest
 
         Check(inside + gone >= (enemies.Count + 1) / 2, F($"most lured enemies end up in the altar's area ({inside} inside, {gone} sacrificed, of {enemies.Count}, radius {altar.radius:0.#})"));
         Check(TaskUpgrades.Lures > lures && TaskUpgrades.Lured > 0, $"the altar lured enemies ({TaskUpgrades.Lured} pulls)");
-        var afterLure = MeanDistance(enemies, center);
+        var afterLure = MeanDistance(enemies, center, 0f);
         Check(float.IsNaN(afterLure) || before - afterLure > 3f, F($"lured enemies were pulled toward the altar (mean distance {before:0.#} -> {afterLure:0.#}, knock travel {travel:0.#})"));
 
         // levels: kill one on the altar, the sacrifice counts 1.25x
@@ -430,9 +440,11 @@ internal static class TaskmasterSelfTest
         core.transform.position = spot;
         var before = radius + 4f;
         var kicks = TaskUpgrades.Kicks;
+        CloseUp(spot, 9f); // r18: the zone-wide shot made the kick burst a speck
         yield return WaitFor(() => TaskUpgrades.Kicks > kicks, 3f);
-        yield return 0.25f;
+        yield return 0.12f;
         Capture("push-kick");
+        CloseUp(zone, radius * 2f + 10f);
         yield return WaitFor(() => core == null || core.isInZone, 5f);
         c = core.transform.position;
         var after = TaskmasterRules.Distance(c.x, c.z, zone.x, zone.z);
