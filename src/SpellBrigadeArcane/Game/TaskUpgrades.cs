@@ -79,6 +79,7 @@ internal static class TaskUpgrades
         _label = null;
         _markRing = null;
         _markBeam = null;
+        _markCircle = null;
         _lastProgress = -1f;
         Charmed = Pulses = PulseHits = Lures = Lured = Kicks = Decharmed = Bites = Waves = Stoned = Paints = Zaps = ScaledHits = 0;
         BonusProgress = BiteDamage = 0f;
@@ -269,7 +270,7 @@ internal static class TaskUpgrades
                 ModLog.WarnOnce("tm-kick-feedback", $"Taskmaster: the kick's feedback failed ({ex.GetType().Name}: {ex.Message}).");
             }
 
-            TaskFx.Ring(c, 0.4f, 2f, 0.4f, TaskFx.Gold, 0.15f);
+            if (GameVfx.Play(GameVfx.Burst, c, 2f, 1.5f, TaskFx.Gold) == null) TaskFx.Ring(c, 0.4f, 2f, 0.4f, TaskFx.Gold, 0.15f);
             Kicks++;
             if (Kicks <= 3) ModLog.Info(FormattableString.Invariant($"Taskmaster: a crab goalkeeper kicked core {id} into the zone ({fromCenter:0.#} from its centre)."));
         }
@@ -388,8 +389,11 @@ internal static class TaskUpgrades
     private static void Pulse(Vector3 center, float reach)
     {
         Pulses++;
-        TaskFx.Ring(center, reach * 0.3f, reach, 0.6f, TaskFx.Gold, 0.45f);
-        TaskFx.Ring(center, reach * 0.15f, reach * 0.8f, 0.45f, new Color(1f, 0.95f, 0.7f, 0.8f), 0.2f);
+        if (GameVfx.Play(GameVfx.Shockwave, center, reach, 2.5f, TaskFx.Gold, "ExplosionCleaner") == null)
+        {
+            TaskFx.Ring(center, reach * 0.3f, reach, 0.6f, TaskFx.Gold, 0.45f);
+            TaskFx.Ring(center, reach * 0.15f, reach * 0.8f, 0.45f, new Color(1f, 0.95f, 0.7f, 0.8f), 0.2f);
+        }
         foreach (var (enemy, health, distance) in EnemiesNear(center, reach))
         {
             var p = enemy.transform.position;
@@ -430,8 +434,13 @@ internal static class TaskUpgrades
         Lures++;
         var tint = AltarColour(altar);
         var ringAt = center + Vector3.up * 0.4f;
-        TaskFx.Ring(ringAt, TaskmasterRules.LureRadius, inner, 0.9f, tint, 0.45f);
-        TaskFx.Ring(ringAt, TaskmasterRules.LureRadius * 0.7f, inner, 0.7f, Color.Lerp(tint, Color.white, 0.4f), 0.2f);
+        var windUp = GameVfx.Play(GameVfx.WindUp, center, TaskmasterRules.LureRadius, 2f, tint);
+        GameVfx.Play(GameVfx.MagicCircle, center + Vector3.up * 0.05f, Math.Max(2f, altar.radius), TaskmasterRules.LureSeconds + 0.3f, tint);
+        if (windUp == null)
+        {
+            TaskFx.Ring(ringAt, TaskmasterRules.LureRadius, inner, 0.9f, tint, 0.45f);
+            TaskFx.Ring(ringAt, TaskmasterRules.LureRadius * 0.7f, inner, 0.7f, Color.Lerp(tint, Color.white, 0.4f), 0.2f);
+        }
         foreach (var (enemy, _, distance) in EnemiesNear(center, TaskmasterRules.LureRadius))
         {
             if (distance <= inner) continue;
@@ -556,7 +565,7 @@ internal static class TaskUpgrades
             {
                 runner.enabled = false; // no more running away
                 if (shy != null) shy.enabled = false; // its targeter would steer away from players; we steer its agent instead
-                TaskFx.Ring(item.transform.position, 0.3f, 1.8f, 0.6f, TaskFx.Green, 0.2f);
+                if (GameVfx.Play(GameVfx.Burst, item.transform.position, 1.8f, 1.5f, TaskFx.Green) == null) TaskFx.Ring(item.transform.position, 0.3f, 1.8f, 0.6f, TaskFx.Green, 0.2f);
                 Charmed++;
                 if (Charmed <= 3) ModLog.Info($"Taskmaster: a shy mushroom stops fleeing and comes to you (navigator {(shy == null ? "not found" : "found")}, agent {(agent == null ? "none" : agent.isOnNavMesh ? "on navmesh" : "off navmesh")}).");
             }
@@ -573,7 +582,8 @@ internal static class TaskUpgrades
                 if (agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh) agent.Warp(next);
             }
 
-            if (Cool.TryUse(item.GetInstanceID() ^ 0x5252, now, 1.5f)) TaskFx.Ring(item.transform.position, 0.2f, 1.2f, 0.5f, TaskFx.Green, 0.12f);
+            if (Cool.TryUse(item.GetInstanceID() ^ 0x5252, now, 1.5f) && GameVfx.Play(GameVfx.WindUp, item.transform.position, 1.4f, 1.5f, TaskFx.Green) == null)
+                TaskFx.Ring(item.transform.position, 0.2f, 1.2f, 0.5f, TaskFx.Green, 0.12f);
         }
     }
 
@@ -639,13 +649,20 @@ internal static class TaskUpgrades
 
     private static LineRenderer? _markRing;
     private static LineRenderer? _markBeam;
+    private static GameObject? _markCircle;
 
     /// <summary>Marks the hunt target as everyone's enemy: a red ring floating around it and a red beacon above it.</summary>
     private static void TraitorMarker(Vector3 center, float now)
     {
-        if (_markRing == null)
+        if (_markCircle == null && _markRing == null)
         {
-            _markRing = TaskFx.Persistent("TaskmasterTraitorRing", 48, 0.25f, TaskFx.Blood, true);
+            var copy = GameVfx.Copy(GameVfx.MagicCircle, TaskFx.Blood);
+            if (copy != null)
+            {
+                _markCircle = GameVfx.Show(copy, center + Vector3.up * 0.05f, _huntSize * 1.25f, 0f, true);
+                Helpers.Add(_markCircle);
+            }
+            else _markRing = TaskFx.Persistent("TaskmasterTraitorRing", 48, 0.25f, TaskFx.Blood, true);
             if (_markRing != null) Helpers.Add(_markRing.gameObject);
             if (_markBeam != null) Helpers.Add(_markBeam.gameObject);
 
@@ -655,9 +672,10 @@ internal static class TaskUpgrades
         // sized to the target (the big hunt target is ~3x a normal one): a pulsing red ring around it
         var size = _huntSize;
         if (_markRing != null) TaskFx.Circle(_markRing, center + Vector3.up * 0.3f, size * (1.15f + 0.1f * MathF.Sin(now * 6f)));
+        if (_markCircle != null) _markCircle.transform.position = new Vector3(center.x, center.y + 0.05f, center.z);
     }
 
-    public static bool TraitorMarked => _markRing != null;
+    public static bool TraitorMarked => _markRing != null || _markCircle != null;
 
     private static float _huntSize = 2f;
 
@@ -719,7 +737,7 @@ internal static class TaskUpgrades
         Hurt(health, damage);
         Bites += biting;
         BiteDamage += damage;
-        if (Cool.TryUse(3, now, 0.75f)) TaskFx.Ring(center, 0.6f, 2.4f, 0.4f, TaskFx.Blood, 0.2f);
+        if (Cool.TryUse(3, now, 0.75f) && GameVfx.Play(GameVfx.Burst, center, 2.4f, 1.2f, TaskFx.Blood) == null) TaskFx.Ring(center, 0.6f, 2.4f, 0.4f, TaskFx.Blood, 0.2f);
         if (Bites <= 3) ModLog.Info(FormattableString.Invariant($"Taskmaster: {biting} enemy(ies) biting the traitor ({damage:0.#} this tick)."));
     }
 
@@ -860,8 +878,11 @@ internal static class TaskUpgrades
     {
         Waves++;
         var radius = TaskmasterRules.StoneWaveRadius;
-        TaskFx.Ring(center, 0.5f, radius, TaskmasterRules.StoneWaveSeconds, StoneGrey, 0.5f);
-        TaskFx.Ring(center, 0.3f, radius * 0.7f, TaskmasterRules.StoneWaveSeconds * 0.8f, new Color(0.55f, 0.53f, 0.48f, 1f), 0.3f);
+        if (GameVfx.Play(GameVfx.Shockwave, center, radius, 2.5f, StoneGrey, "ExplosionCleaner") == null)
+        {
+            TaskFx.Ring(center, 0.5f, radius, TaskmasterRules.StoneWaveSeconds, StoneGrey, 0.5f);
+            TaskFx.Ring(center, 0.3f, radius * 0.7f, TaskmasterRules.StoneWaveSeconds * 0.8f, new Color(0.55f, 0.53f, 0.48f, 1f), 0.3f);
+        }
         var hit = 0;
         foreach (var (enemy, health, distance) in EnemiesNear(center, radius))
         {
@@ -876,7 +897,9 @@ internal static class TaskUpgrades
             var freeze = enemy.GetComponentInChildren<FreezeStateHandler>();
             if (freeze == null) continue;
             freeze.AddFreezeStack(StoneSource);
-            var ring = TaskFx.Persistent("TaskmasterStone", 25, 0.18f, StoneGrey, true);
+            // the statue skin shows it; a puff of the statues' own stone dust marks the moment
+            var dust = GameVfx.Play(GameVfx.StoneDust, enemy.transform.position, 1.2f, 2.5f);
+            var ring = dust == null ? TaskFx.Persistent("TaskmasterStone", 25, 0.18f, StoneGrey, true) : null;
             var hold = new StoneHold { Freeze = freeze, Body = enemy.transform, Until = now + TaskmasterRules.StoneSeconds, Ring = ring };
             try
             {
@@ -1086,7 +1109,7 @@ internal static class TaskUpgrades
                 var p = enemy.transform.position;
                 if (TaskmasterRules.SegmentDistance(p.x, p.z, a.x, a.z, b2.x, b2.z) > TaskmasterRules.FenceReach) continue;
                 Hurt(health, TaskmasterRules.ShareDamage(health.MaxHealth, TaskmasterRules.ZapHealthShare, Tough(enemy, health)));
-                TaskFx.Ring(p, 0.2f, 1.2f, 0.25f, TaskFx.Spark, 0.12f);
+                if (GameVfx.Play(GameVfx.LightningHit, p + Vector3.up * 0.5f, 1.2f, 1.5f) == null) TaskFx.Ring(p, 0.2f, 1.2f, 0.25f, TaskFx.Spark, 0.12f);
                 Zaps++;
             }
         }

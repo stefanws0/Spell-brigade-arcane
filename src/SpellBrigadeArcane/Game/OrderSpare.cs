@@ -156,8 +156,11 @@ internal static class OrderSpare
                 if (pillars == null || i >= pillars.Count || pillars[i] == null) continue;
                 pillars[i].SetStateRpc(OrderObjectiveInteractableState.Correct, false);
                 var at = pillars[i].transform.position;
-                TaskFx.Ring(at, 0.5f, 4f, 0.9f, TaskFx.Gold, 0.3f);
-                TaskFx.Ring(at, 0.4f, 2.5f, 0.6f, Color.white, 0.2f);
+                if (GameVfx.Play(GameVfx.Burst, at + Vector3.up * 0.5f, 3f, 1.5f, TaskFx.Gold) == null)
+                {
+                    TaskFx.Ring(at, 0.5f, 4f, 0.9f, TaskFx.Gold, 0.3f);
+                    TaskFx.Ring(at, 0.4f, 2.5f, 0.6f, Color.white, 0.2f);
+                }
             }
 
             TaskUpgrades.RestoreFence(order, shot.Fence, shot.Lit);

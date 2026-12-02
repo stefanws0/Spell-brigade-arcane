@@ -77,6 +77,9 @@ internal static class TaskmasterSelfTest
     {
         yield return null;
         Check(VfxSurvey.Run() > 0, $"game effects surveyed ({VfxSurvey.FilePath})");
+        foreach (var path in new[] { GameVfx.Shockwave, GameVfx.Burst, GameVfx.WindUp, GameVfx.MagicCircle, GameVfx.Lightning, GameVfx.LightningHit, GameVfx.StoneDust })
+            Mark($"game effect {path}: {(GameVfx.Find(path) != null ? "found" : "NOT LOADED")}");
+        Check(GameVfx.Spawned > 0, $"Taskmaster used the game's own effects ({GameVfx.Spawned} copies this round)");
     }
 
     private static IEnumerator Setup()
@@ -622,6 +625,14 @@ internal static class TaskmasterSelfTest
         return (-1, -1);
     }
 
+    /// <summary>An unlit pillar that isn't the expected one (lit pillars ignore presses).</summary>
+    private static int WrongPillar(Il2CppSystem.Collections.Generic.List<OrderObjectiveInteractable> pillars, int expected)
+    {
+        for (var i = 0; i < pillars.Count; i++)
+            if (i != expected && pillars[i] != null && pillars[i].state == OrderObjectiveInteractableState.Idle) return i;
+        return (expected + 1) % pillars.Count;
+    }
+
     private static IEnumerator OrderBody()
     {
         var order = Manager<OrderObjective>();
@@ -650,7 +661,7 @@ internal static class TaskmasterSelfTest
         {
             var (seq, expected) = OrderNext(order);
             int pick;
-            if (seq >= 1 && expected >= 0) pick = (expected + 1) % pillars.Count; // known wrong press with progress to lose
+            if (seq >= 1 && expected >= 0) pick = WrongPillar(pillars, expected); // known wrong press with progress to lose
             else if (expected >= 0) pick = expected; // make progress first
             else pick = rotate++ % pillars.Count; // the game decides
             var progress = order.completionTracker == null ? -1f : order.completionTracker.CurrentProgress;
@@ -693,7 +704,7 @@ internal static class TaskmasterSelfTest
             for (var press = 0; press < 16 && OrderSpare.Wrongs == wrongNow && !order!.isDespawning; press++)
             {
                 var (seq, expected) = OrderNext(order);
-                var pick = seq >= 1 && expected >= 0 ? (expected + 1) % pillars.Count : expected >= 0 ? expected : rotate++ % pillars.Count;
+                var pick = seq >= 1 && expected >= 0 ? WrongPillar(pillars, expected) : expected >= 0 ? expected : rotate++ % pillars.Count;
                 order.OnInteract(pillars[pick]);
                 yield return 1.5f;
             }
