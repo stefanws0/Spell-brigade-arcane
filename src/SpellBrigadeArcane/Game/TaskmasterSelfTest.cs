@@ -128,9 +128,21 @@ internal static class TaskmasterSelfTest
         ClearEnemies();
         Taskmaster.Switches.Clear();
         var text = Taskmaster.ToggleAndStart(upgrade, true);
+        var until = Time.realtimeSinceStartup + 25f;
+        while (Taskmaster.Kind != upgrade && Time.realtimeSinceStartup < until)
+        {
+            if (text.Contains("clearing away") || text.Contains("already running"))
+            {
+                if (text.Contains("already running")) EndObjective();
+                yield return 1f;
+                text = Taskmaster.ToggleAndStart(upgrade, true);
+                continue;
+            }
+
+            yield return null;
+        }
+
         Mark(text);
-        var until = Time.time + 10f;
-        while (Taskmaster.Kind != upgrade && Time.time < until) yield return null;
         if (!Check(Taskmaster.Kind == upgrade, $"{upgrade} objective is running with its upgrade ({text})")) yield break;
         yield return 1.5f; // let it spawn its pieces
         var inner = body();
@@ -177,10 +189,11 @@ internal static class TaskmasterSelfTest
         return true;
     }
 
-    private static IEnumerator WaitFor(Func<bool> done, float seconds)
+    /// <summary>A wait the kit understands (it doesn't step nested iterators): true once done or after the real seconds.</summary>
+    private static Func<bool> WaitFor(Func<bool> done, float seconds)
     {
-        var until = Time.time + seconds;
-        while (!done() && Time.time < until) yield return null;
+        var until = Time.realtimeSinceStartup + seconds;
+        return () => done() || Time.realtimeSinceStartup >= until;
     }
 
     private static T? Manager<T>() where T : Il2CppSystem.Object
@@ -264,16 +277,18 @@ internal static class TaskmasterSelfTest
         if (rate0 > 0f) Check(Math.Abs(rate25 / rate0 - 1.25f) < 0.12f, F($"+25% fills the circle 1.25x as fast ({rate25 / rate0:0.##}x)"));
         else Mark("the wizard couldn't be moved into the circle, fill speed not measured");
 
-        // pulse: fill it past half, enemies around it
+        // pulse: wizard out of the circle (or it fills and the objective ends), fill it past half, enemies around it
+        if (body != null) body.transform.position = center + new Vector3(point.currentRadius * 4f + 6f, 0f, 0f);
         Taskmaster.OwnerEverywhere = true;
-        point.captureTimer = Math.Max(point.captureTimer, point.captureTimeInSeconds * 0.55f);
+        point.captureTimer = point.captureTimeInSeconds * 0.3f;
         var reach = point.currentRadius * TaskmasterRules.PulseRadiusFactor;
         var enemies = Spawn(EnemyType.FleshCrab, center, reach * 0.6f, 6);
         CloseUp(center, reach * 2.6f);
-        yield return 0.8f;
+        yield return 1.5f;
         var before = MeanDistance(enemies, center);
         var pulses = TaskUpgrades.Pulses;
-        yield return WaitFor(() => TaskUpgrades.Pulses > pulses, 4f);
+        point.captureTimer = point.captureTimeInSeconds * 0.6f;
+        yield return WaitFor(() => TaskUpgrades.Pulses > pulses, TaskmasterRules.PulseInterval + 1.5f);
         yield return 0.2f;
         Capture("capture-pulse");
         Check(TaskUpgrades.Pulses > pulses, $"the circle pulsed ({TaskUpgrades.Pulses})");
@@ -406,7 +421,7 @@ internal static class TaskmasterSelfTest
         TaskUpgrades.Hurt(health, 100f, false);
         var lost = hp - health.CurrentHealth;
         Check(TaskUpgrades.ScaledHits > scaled, "your hit on the target was scaled");
-        Mark(F($"a 100 hit took {lost:0.#} health"));
+        Mark(F($"a 100 hit took {lost:0.#} health (x1.25 from Taskmaster, the rest is the game's own damage taken modifiers)"));
     }
 
     private static IEnumerator PetrifiedBody()
@@ -488,7 +503,7 @@ internal static class TaskmasterSelfTest
         Spawn(EnemyType.FleshCrab, mid, 0.3f, 2);
         CloseUp(mid, Vector3.Distance(a, b) * 1.4f + 4f);
         var zaps = TaskUpgrades.Zaps;
-        yield return WaitFor(() => TaskUpgrades.Zaps > zaps, 3f);
+        yield return WaitFor(() => TaskUpgrades.Zaps > zaps, 6f);
         yield return 0.1f;
         Capture("order-fence");
         Check(TaskUpgrades.Zaps > zaps, $"the fence zapped enemies on it ({TaskUpgrades.Zaps})");
