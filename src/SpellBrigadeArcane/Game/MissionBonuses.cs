@@ -46,8 +46,17 @@ internal static class MissionBonuses
     /// <summary>The Collector's level this mission (0-6), for the bird's look stage.</summary>
     public static int CollectorLevel { get; private set; }
 
-    /// <summary>The Collector's Mastery (coming soon) is owned this mission.</summary>
-    public static bool CollectorMasteryActive { get; private set; }
+    /// <summary>The Collector's Mastery (Magpie) is owned this mission, or the self-test forces it.</summary>
+    public static bool CollectorMasteryActive
+    {
+        get => _collectorMastery || ForceCollectorMastery;
+        private set => _collectorMastery = value;
+    }
+
+    private static bool _collectorMastery;
+
+    /// <summary>Self-test: the Collector's Mastery runs without owning it.</summary>
+    public static bool ForceCollectorMastery;
 
     /// <summary>The Collector's level bonus on orbs the bird brings, in percent (0 without levels).</summary>
     public static float CollectorOrbPercent { get; private set; }

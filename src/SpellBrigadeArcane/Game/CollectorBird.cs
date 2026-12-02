@@ -62,8 +62,25 @@ internal static class CollectorBird
     private static int _fetched;
     private static int _delivered;
 
+    // Mastery (Magpie): potions it fetches too, and its dives onto elites and bosses
+    private static readonly Dictionary<int, HealthPickup> PotionsByKey = new();
+    private static readonly List<HealthPickup> CarriedPotions = new();
+    private static readonly List<HealthPickup> PotionCache = new();
+    private static float _potionScanAt = -10f;
+    private static (Enemy Enemy, EnemyHealthContainer Health)? _dive;
+    private static float _nextDive;
+
+    /// <summary>Self-test: potions fetched and delivered, dives flown, and the bird's state.</summary>
+    public static int PotionsFetched, PotionsDelivered, Dives;
+    public static BirdState? State => _brain?.State;
+    public static Vector3? BirdAt => _bird == null ? null : _bird.transform.position;
+
+    /// <summary>Self-test: the next dive may start now.</summary>
+    public static void DiveNow() => _nextDive = 0f;
+
     public static void Update(float now)
     {
+        BirdMark.Update();
         var identity = MissionBonuses.Identity;
         if (!MissionBonuses.CollectorActive || identity == null)
         {
@@ -101,18 +118,37 @@ internal static class CollectorBird
 
         var brain = _brain;
         foreach (var key in new List<int>(brain.Carried))
-            if (!OrbsByKey.ContainsKey(key)) brain.Lost(key); // collected by a teammate or destroyed
+            if (!OrbsByKey.ContainsKey(key) && !PotionsByKey.ContainsKey(key)) brain.Lost(key); // collected by a teammate or destroyed
 
+        Dive(brain, owner);
         var dt = Time.deltaTime;
         var step = brain.Tick(dt, ToNumerics(owner), Spots);
+        if (step.Struck && _dive != null)
+        {
+            var (enemy, health) = _dive.Value;
+            if (enemy != null && health != null && health.CurrentHealth > 0f) BirdMark.Add(enemy, health);
+            _dive = null;
+        }
+        else if (brain.State != BirdState.Diving) _dive = null;
         var position = ToUnity(brain.Position);
         _bird.transform.position = position;
         Pose(brain, dt, brain.Carried.Count > 0);
         ShowCarried(brain.Carried.Count, now);
 
-        if (step.Picked != null) _fetched++;
+        if (step.Picked != null)
+        {
+            _fetched++;
+            if (PotionsByKey.ContainsKey(step.Picked.Value)) PotionsFetched++;
+        }
+
         for (var i = 0; i < brain.Carried.Count; i++)
         {
+            if (PotionsByKey.TryGetValue(brain.Carried[i], out var potion) && potion != null)
+            {
+                potion.SetPosition(position + new Vector3(0f, -0.8f, 0f)); // the potion hangs under the bird, in view
+                continue;
+            }
+
             if (!OrbsByKey.TryGetValue(brain.Carried[i], out var orb) || orb == null) continue;
             orb.SetPosition(position + new Vector3(0f, CarryOffset, 0f));
         }
@@ -152,6 +188,73 @@ internal static class CollectorBird
 
         foreach (var key in new List<int>(OrbsByKey.Keys))
             if (!seen.Contains(key)) OrbsByKey.Remove(key);
+
+        CollectPotions(carried);
+    }
+
+    /// <summary>Mastery: health potions on the map are fetched like orbs (the list is refreshed twice a second).</summary>
+    private static void CollectPotions(IReadOnlyList<int>? carried)
+    {
+        if (!MissionBonuses.CollectorMasteryActive)
+        {
+            PotionsByKey.Clear();
+            return;
+        }
+
+        var now = Time.unscaledTime;
+        if (now - _potionScanAt > 0.5f)
+        {
+            _potionScanAt = now;
+            PotionCache.Clear();
+            var found = Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<HealthPickup>());
+            if (found != null)
+                foreach (var obj in found)
+                {
+                    var potion = obj?.TryCast<HealthPickup>();
+                    if (potion != null) PotionCache.Add(potion);
+                }
+        }
+
+        PotionsByKey.Clear();
+        foreach (var potion in PotionCache)
+        {
+            if (potion == null || potion.WasCollected || !potion.isActiveAndEnabled || potion.hasBeenPickedUp) continue;
+            var key = potion.GetInstanceID();
+            PotionsByKey[key] = potion;
+            if (carried == null || !carried.Contains(key)) Spots.Add(new OrbSpot(key, ToNumerics(potion.GetPosition())));
+        }
+    }
+
+    /// <summary>Mastery: every few seconds the bird dives onto the nearest elite or boss and marks it.</summary>
+    private static void Dive(BirdBrain brain, Vector3 owner)
+    {
+        if (_dive != null)
+        {
+            var (enemy, health) = _dive.Value;
+            if (enemy == null || enemy.WasCollected || health == null || !(health.CurrentHealth > 0f))
+            {
+                brain.CancelDive();
+                _dive = null;
+            }
+            else brain.DiveTarget = ToNumerics(enemy.transform.position);
+
+            return;
+        }
+
+        var now = Time.time;
+        if (!CollectorRules.CanDive(MissionBonuses.CollectorMasteryActive, now, _nextDive, brain.State == BirdState.Idle && brain.Carried.Count == 0)) return;
+        var target = BirdMark.Nearest(owner, CollectorRules.DiveReach);
+        if (target == null)
+        {
+            _nextDive = now + 1f; // look again soon
+            return;
+        }
+
+        if (!brain.Dive(ToNumerics(target.Value.Enemy.transform.position))) return;
+        _dive = target;
+        _nextDive = now + CollectorRules.DiveInterval;
+        Dives++;
+        if (Dives <= 3) ModLog.Info($"Collector: the bird dives at {target.Value.Enemy.EnemyType}.");
     }
 
     /// <summary>Hands what the bird brought to the wizard: the Collector's level bonus first, then the game's own attraction.</summary>
@@ -160,6 +263,16 @@ internal static class CollectorBird
         // The brain has already emptied its list; deliver every orb we were moving along with it.
         var percent = MissionBonuses.CollectorOrbPercent;
         var count = 0;
+        foreach (var potion in CarriedPotions)
+        {
+            if (potion == null || potion.WasCollected || potion.hasBeenPickedUp) continue;
+            var body = MissionBonuses.Identity?.currentGameplayPlayer;
+            if (body == null) continue;
+            potion.SetPosition(body.transform.position + Vector3.up * 0.5f); // dropped on the wizard: the game picks it up as usual
+            PotionsDelivered++;
+        }
+
+        CarriedPotions.Clear();
         foreach (var orb in CarriedOrbs)
         {
             if (orb == null) continue;
@@ -190,7 +303,10 @@ internal static class CollectorBird
     {
         if (_brain == null) return;
         foreach (var key in _brain.Carried)
+        {
             if (OrbsByKey.TryGetValue(key, out var orb) && orb != null && !CarriedOrbs.Contains(orb)) CarriedOrbs.Add(orb);
+            if (PotionsByKey.TryGetValue(key, out var potion) && potion != null && !CarriedPotions.Contains(potion)) CarriedPotions.Add(potion);
+        }
     }
 
     private static bool TryMakeBird()
@@ -480,6 +596,12 @@ internal static class CollectorBird
         Spots.Clear();
         OrbsByKey.Clear();
         CarriedOrbs.Clear();
+        PotionsByKey.Clear();
+        CarriedPotions.Clear();
+        PotionCache.Clear();
+        _dive = null;
+        _nextDive = 0f;
+        BirdMark.Clear();
     }
 
     /// <summary>The walkable ground under a spot (the enemies' navigation mesh), or null when there is none nearby.</summary>

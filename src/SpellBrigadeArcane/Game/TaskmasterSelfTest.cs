@@ -35,6 +35,7 @@ internal static class TaskmasterSelfTest
             Step("Petrified: stone wave", 965, () => Run(TaskUpgrade.Petrified, PetrifiedBody));
             Step("Clean: spell splashes", 970, () => Run(TaskUpgrade.Clean, CleanBody));
             Step("Order: lightning fence", 975, () => Run(TaskUpgrade.Order, OrderBody));
+            Step("Collector Mastery: magpie and dive", 980, CollectorMastery);
             Step("game effects in use", 984, Survey);
             Step("cleanup", 985, Cleanup);
             ModLog.Info("TaskmasterSelfTest: steps registered with the Test Kit.");
@@ -236,6 +237,84 @@ internal static class TaskmasterSelfTest
 
         Mark($"spawned {made.Count} {type}");
         return made;
+    }
+
+    /// <summary>Collector Mastery (Magpie): the bird fetches a far potion, dives onto an elite and marks it; hits on it crit.</summary>
+    private static IEnumerator CollectorMastery()
+    {
+        if (EndObjective()) yield return 5f;
+        Quiet(true);
+        ClearEnemies();
+        if (!Check(MissionBonuses.CollectorActive, "the Collector bird is out (Collector level owned or forced)")) yield break;
+        MissionBonuses.ForceCollectorMastery = true;
+        try
+        {
+            var player = Taskmaster.PlayerPosition();
+            var body = Taskmaster.Identity == null ? null : Taskmaster.Identity.currentGameplayPlayer;
+            if (!Check(player != null && body != null, "wizard found")) yield break;
+
+            // magpie: a potion 12 m away is brought to the wizard
+            var spawner = PickupSpawner.Instance;
+            var prefab = spawner == null ? null : spawner.HealthPickupPrefab;
+            if (Check(prefab != null, "health potion prefab found"))
+            {
+                var fetched = CollectorBird.PotionsFetched;
+                var delivered = CollectorBird.PotionsDelivered;
+                spawner!.SpawnPickup(player!.Value + new Vector3(12f, 0f, 0f), Quaternion.identity, prefab!);
+                CloseUp(player.Value + new Vector3(6f, 0f, 0f), 14f);
+                yield return WaitFor(() => CollectorBird.PotionsFetched > fetched, 10f);
+                yield return 0.3f;
+                Capture("collector-potion");
+                Check(CollectorBird.PotionsFetched > fetched, F($"the bird picked up the far potion ({CollectorBird.PotionsFetched - fetched})"));
+                yield return WaitFor(() => CollectorBird.PotionsDelivered > delivered, 8f);
+                Check(CollectorBird.PotionsDelivered > delivered, F($"the bird brought the potion to the wizard ({CollectorBird.PotionsDelivered - delivered})"));
+            }
+
+            // dive: an elite 10 m away gets dive-bombed and marked
+            player = Taskmaster.PlayerPosition() ?? player;
+            List<Enemy> elites = new();
+            foreach (var type in new[] { EnemyType.EliteBuffer, EnemyType.EliteExplodingTick, EnemyType.EliteTeethyWorm, EnemyType.Crablodon })
+            {
+                elites = Spawn(type, player!.Value + new Vector3(-10f, 0f, 0f), 0.1f, 1);
+                if (elites.Count > 0) break;
+            }
+
+            if (!Check(elites.Count > 0, "an elite to dive at")) yield break;
+            var elite = elites[0];
+            var health = Health(elite);
+            if (!Check(health != null, "the elite has health")) yield break;
+            var made = BirdMark.Made;
+            var dives = CollectorBird.Dives;
+            CollectorBird.DiveNow();
+            CloseUpFollow(elite.transform, 11f);
+            yield return WaitFor(() => CollectorBird.Dives > dives, 6f);
+            Check(CollectorBird.Dives > dives, "the bird dives at the elite");
+            yield return WaitFor(() => CollectorBird.State == BirdState.Diving && CollectorBird.BirdAt != null && Vector3.Distance(CollectorBird.BirdAt.Value, elite.transform.position) < 5f, 4f);
+            Capture("collector-dive");
+            yield return WaitFor(() => BirdMark.Made > made, 5f);
+            yield return 0.25f;
+            Capture("collector-mark");
+            Check(BirdMark.Made > made && BirdMark.IsMarked(health!), "the dive marked the elite (gold circle)");
+
+            // a normal hit from the wizard on the marked elite turns critical
+            var crits = BirdMark.Crits;
+            var hp = health!.CurrentHealth;
+            var hit = new PlayerSpellDamageInfo(Taskmaster.LocalClientId, SpellType.Orb);
+            hit.Damage = 10f;
+            health.TakeDamage(10f, hit, false);
+            var lost = hp - health.CurrentHealth;
+            Check(BirdMark.Crits > crits, F($"a hit on the marked elite became a crit (10 -> {lost:0.#} health)"));
+            yield return CollectorRules.MarkSeconds + 0.5f;
+            Check(!BirdMark.IsMarked(health), F($"the mark wears off after {CollectorRules.MarkSeconds:0} s"));
+            crits = BirdMark.Crits;
+            health.TakeDamage(10f, hit, false);
+            Check(BirdMark.Crits == crits, "after the mark, hits are normal again");
+        }
+        finally
+        {
+            MissionBonuses.ForceCollectorMastery = false;
+            CloseUpOff();
+        }
     }
 
     private static EnemyHealthContainer? Health(Enemy enemy)

@@ -61,7 +61,7 @@ internal static class TierSevenHook
         _bloodthirst = MissionBonuses.BloodthirstActive;
         _taskmaster = Taskmaster.WantsHits;
         var wanted = identity != null && _errors < MaxErrors &&
-                     (_minionPercent > 0f || _bloodthirst || _taskmaster);
+                     (_minionPercent > 0f || _bloodthirst || _taskmaster || BirdMark.Any);
         if (!wanted)
         {
             if (_active) EndMission();
@@ -127,7 +127,7 @@ internal static class TierSevenHook
     }
 
     /// <summary>Before every enemy TakeDamage on this PC: scales the local player's hits and notes what the postfix needs. Never throws.</summary>
-    private static void Prefix(EnemyHealthContainer __instance, ref float amount, DamageInfo damageInfo)
+    private static void Prefix(EnemyHealthContainer __instance, ref float amount, DamageInfo damageInfo, ref bool hitIsCritical)
     {
         _pendingTarget = null;
         if (!_active || __instance == null || damageInfo == null || TaskUpgrades.OwnHit) return;
@@ -135,6 +135,18 @@ internal static class TierSevenHook
         {
             var fromPlayer = damageInfo.TryCast<PlayerDamageInfo>();
             if (fromPlayer == null || fromPlayer.OwnerClientId != _localClientId) return;
+            if (!hitIsCritical && BirdMark.Any && BirdMark.IsMarked(__instance))
+            {
+                // Collector Mastery: a marked enemy takes a sure crit (the game rolls crits before TakeDamage, so a
+                // non-crit hit gets the wizard's crit multiplier here and is flagged critical for the popup)
+                var plain = amount;
+                var multiplier = CollectorRules.CritMultiplier(fromPlayer.CriticalDamage);
+                amount *= multiplier;
+                hitIsCritical = true;
+                if (BirdMark.Crits++ < LoggedEvents)
+                    ModLog.Info(FormattableString.Invariant($"Collector: hit on a marked enemy made critical, {plain:0.#} -> {amount:0.#} (crit damage {fromPlayer.CriticalDamage:0.##} -> x{multiplier:0.##})."));
+            }
+
             if (_taskmaster) TaskHit(__instance, ref amount);
 
             var spellHit = damageInfo.TryCast<PlayerSpellDamageInfo>();
@@ -167,6 +179,7 @@ internal static class TierSevenHook
     /// <summary>After every enemy TakeDamage on this PC: on a kill, Bloodthirst's stack. Never throws.</summary>
     private static void Postfix(EnemyHealthContainer __instance)
     {
+
         var target = _pendingTarget;
         _pendingTarget = null;
         if (target == null || __instance == null || target.Pointer != __instance.Pointer) return;

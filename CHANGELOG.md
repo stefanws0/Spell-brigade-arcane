@@ -2,6 +2,7 @@
 
 ## 0.7.0
 
+- Collector Mastery, Magpie: the bird also fetches health potions, and every 12 s it dives onto the nearest elite or boss within 25 m and marks it for 5 s (a gold circle). Every hit you land on a marked enemy is a critical hit.
 - Taskmaster is for sale in the seventh tier. Each level makes side objectives go faster (up to +25%): capture circles fill faster while you stand in them, altar sacrifices count for more, herded llamas walk faster, cores push harder, the sludge zone needs less cleaning and your hits on the hunt target count for more. Objectives with only a timer (items, statues, pillars) get that much more time instead.
 - Taskmaster Mastery, Objective Upgrades: every side objective gets a helper.
   - Capture, circle pulse: a circle that is half full pulses every 3 s, hurting and knocking back enemies around it.

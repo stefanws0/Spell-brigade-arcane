@@ -1174,7 +1174,7 @@ internal static class TaskUpgrades
         ModLog.Info(FormattableString.Invariant($"Taskmaster: {what} time limit {before:0} s -> {timer.timeLimitInSeconds:0} s."));
     }
 
-    private static bool Tough(Enemy enemy, EnemyHealthContainer health) =>
+    internal static bool Tough(Enemy enemy, EnemyHealthContainer health) =>
         health.IsBoss || enemy.EnemyType.ToString().StartsWith("Elite", StringComparison.Ordinal) || enemy.EnemyType == EnemyType.Crablodon || enemy.EnemyType == EnemyType.Hydra;
 
     /// <summary>Living, not-corrupted enemies within <paramref name="reach"/> on the ground plane, with their Health.</summary>
