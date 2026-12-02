@@ -32,7 +32,7 @@ internal static class TaskmasterSelfTest
             Step("Push without Taskmaster (error check)", 940, PlainPush);
             Step("Collect: treasure sniffer", 945, () => Run(TaskUpgrade.Collect, CollectBody));
             Step("Hunt: everyone's enemy", 955, () => Run(TaskUpgrade.Hunt, HuntBody));
-            Step("Petrified: medusa touch", 965, () => Run(TaskUpgrade.Petrified, PetrifiedBody));
+            Step("Petrified: stone wave", 965, () => Run(TaskUpgrade.Petrified, PetrifiedBody));
             Step("Clean: spell splashes", 970, () => Run(TaskUpgrade.Clean, CleanBody));
             Step("Order: lightning fence", 975, () => Run(TaskUpgrade.Order, OrderBody));
             Step("cleanup", 985, Cleanup);
@@ -113,7 +113,6 @@ internal static class TaskmasterSelfTest
         Taskmaster.Switches.Clear();
         Taskmaster.ProgressOverride = null;
         Taskmaster.OwnerEverywhere = false;
-        TaskUpgrades.ForcePetrify = false;
         CloseUpOff();
         Quiet(false);
         Call("HoldBoss", false);
@@ -499,25 +498,39 @@ internal static class TaskmasterSelfTest
     {
         var statues = Manager<PetrifiedEnemiesObjectiveManager>();
         if (!Check(statues != null, "petrified objective found")) yield break;
+        yield return WaitFor(() => statues!.petrifiedEnemies != null && statues.petrifiedEnemies.Count > 0, 15f);
+        var list = statues!.petrifiedEnemies;
+        PetrifiedEnemy? statue = null;
         var player = Taskmaster.PlayerPosition() ?? Vector3.zero;
-        var spot = player + new Vector3(5f, 0f, 0f);
-        var count = statues!.petrifiedEnemies == null ? 0 : statues.petrifiedEnemies.Count;
-        TaskUpgrades.ForcePetrify = true;
-        var victims = Spawn(EnemyType.FleshCrab, spot, 0.5f, 1);
-        yield return 0.6f;
-        CloseUp(spot, 8f);
-        foreach (var v in victims)
+        for (var i = 0; list != null && i < list.Count; i++)
+            if (list[i] != null && (statue == null || Vector3.Distance(list[i].transform.position, player) < Vector3.Distance(statue.transform.position, player)))
+                statue = list[i];
+        if (!Check(statue != null, "a statue to smash")) yield break;
+        var spot = statue!.transform.position;
+        var crabs = Spawn(EnemyType.FleshCrab, spot + new Vector3(3f, 0f, 0f), 1.5f, 5);
+        yield return 1f;
+        CloseUp(spot, 11f);
+        yield return 0.5f;
+        var waves = TaskUpgrades.Waves;
+        var health = statue.healthContainer;
+        if (health != null) TaskUpgrades.Hurt(health, health.MaxHealth * 5f, false);
+        yield return WaitFor(() => TaskUpgrades.Waves > waves, 5f);
+        yield return 0.25f;
+        Capture("petrified-wave");
+        yield return 1f;
+        Capture("petrified-stoned");
+        Check(TaskUpgrades.Waves > waves, $"smashing a statue sent a stone wave ({TaskUpgrades.Waves})");
+        Check(TaskUpgrades.StoneNow > 0, $"enemies near it turned to stone ({TaskUpgrades.StoneNow} now, {TaskUpgrades.Stoned} total)");
+        var frozen = 0;
+        foreach (var c in crabs)
         {
-            var h = Health(v);
-            if (h != null) TaskUpgrades.Hurt(h, h.MaxHealth * 5f, false);
+            var f = c == null ? null : c.GetComponentInChildren<FreezeStateHandler>();
+            if (f != null && f.IsFrozen) frozen++;
         }
 
-        TaskUpgrades.ForcePetrify = false;
-        yield return 1f;
-        Capture("petrified-statue");
-        var now = statues.petrifiedEnemies == null ? 0 : statues.petrifiedEnemies.Count;
-        Check(TaskUpgrades.Statues > 0, $"your kill turned to stone ({TaskUpgrades.Statues})");
-        Check(now > count, $"the objective has a new statue ({count} -> {now})");
+        Check(frozen > 0, $"the game sees them as frozen ({frozen} of {crabs.Count})");
+        yield return TaskmasterRules.StoneSeconds + 0.5f;
+        Check(TaskUpgrades.StoneNow == 0, $"they thaw after {TaskmasterRules.StoneSeconds:0} s ({TaskUpgrades.StoneNow} still stone)");
         var (before, after) = TaskUpgrades.LastTimer2;
         Check(after > before * 1.2f, F($"+25% gives more time ({before:0} -> {after:0} s)"));
     }
@@ -563,6 +576,32 @@ internal static class TaskmasterSelfTest
         Check(after > before + 0.01f, F($"splashes cleaned sludge ({before:0.###} -> {after:0.###})"));
     }
 
+    /// <summary>The order's step and the pillar it wants next (-1 when it can't be known yet).</summary>
+    private static (int Seq, int Expected) OrderNext(OrderObjective order)
+    {
+        var d = order.currentOrderDeterminer;
+        var simon = d?.TryCast<SimonSaysOrderDeterminer>();
+        if (simon != null)
+        {
+            var seq = simon.sequencePosition;
+            var list = simon.determinedOrder;
+            return (seq, seq > 0 && list != null && seq < list.Count ? list[seq] : -1);
+        }
+
+        var random = d?.TryCast<RandomOrderDeterminer>();
+        if (random != null)
+        {
+            var seq = random.sequencePosition;
+            var list = random.correctOrder;
+            return (seq, list != null && seq < list.Count ? list[seq] : -1);
+        }
+
+        return (-1, -1);
+    }
+
+    private static void OrderSpareMarker(OrderObjective order, int index) =>
+        TaskFx.Ring(order.interactableObjects[index].transform.position, 0.5f, 4f, 0.9f, TaskFx.Gold, 0.3f);
+
     private static IEnumerator OrderBody()
     {
         var order = Manager<OrderObjective>();
@@ -582,6 +621,44 @@ internal static class TaskmasterSelfTest
         Capture("order-fence");
         yield return 0.3f; // the capture is taken at the end of the frame: keep the fence up until then
         Check(TaskUpgrades.Zaps > zaps, $"the fence zapped enemies on it ({TaskUpgrades.Zaps})");
+
+        // spare mistake: the first wrong pillar is forgiven, the second resets as usual
+        Check(OrderSpareHook.Installed, "spare-mistake patch installed");
+        var forgiven = OrderSpareHook.Forgiven;
+        for (var press = 0; press < 10 && OrderSpareHook.Forgiven == forgiven && !order!.isDespawning; press++)
+        {
+            var (seq, expected) = OrderNext(order);
+            var pick = expected < 0 ? press % pillars.Count : (expected + 1) % pillars.Count;
+            Mark($"press pillar {pick} at step {seq} (expected {expected})");
+            order.OnInteract(pillars[pick]);
+            yield return 1.5f;
+            if (OrderSpareHook.Forgiven > forgiven)
+            {
+                CloseUp(pillars[pick].transform.position, 7f);
+                OrderSpareMarker(order, pick);
+                yield return 0.1f;
+                Capture("order-spare");
+                yield return 0.3f;
+                var (seqAfter, _) = OrderNext(order);
+                Check(seqAfter == seq, $"the forgiven press kept the order at step {seq} (now {seqAfter})");
+                Check(TaskUpgrades.FenceLinks > 0, $"the fence stays up after the forgiven press ({TaskUpgrades.FenceLinks} link)");
+            }
+        }
+
+        if (Check(OrderSpareHook.Forgiven > forgiven, $"one wrong pillar was forgiven ({OrderSpareHook.Forgiven})"))
+        {
+            var wrongs = OrderSpareHook.Wrongs;
+            for (var press = 0; press < 10 && OrderSpareHook.Wrongs == wrongs && !order!.isDespawning; press++)
+            {
+                var (_, expected) = OrderNext(order);
+                var pick = expected < 0 ? press % pillars.Count : (expected + 1) % pillars.Count;
+                order.OnInteract(pillars[pick]);
+                yield return 1.5f;
+            }
+
+            Check(OrderSpareHook.Wrongs > wrongs && OrderSpareHook.Forgiven == forgiven + 1, $"the second wrong pillar is not forgiven ({OrderSpareHook.Forgiven} forgiven, {OrderSpareHook.Wrongs} wrong)");
+        }
+
         TaskUpgrades.PillarWrong();
         Check(TaskFx.BeamCount == 0, "a wrong pillar takes the fence down");
         var (before, after) = TaskUpgrades.LastTimer2;

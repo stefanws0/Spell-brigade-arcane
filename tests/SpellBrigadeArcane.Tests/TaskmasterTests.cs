@@ -59,11 +59,10 @@ public class TaskmasterTests
     }
 
     [Fact]
-    public void Petrifies_RespectsChanceAndCap()
+    public void StoneWave_ReachesItsRadiusOnly()
     {
-        Assert.True(TaskmasterRules.Petrifies(0.1, 0));
-        Assert.False(TaskmasterRules.Petrifies(0.5, 0));
-        Assert.False(TaskmasterRules.Petrifies(0.0, TaskmasterRules.MaxStatuesPerObjective));
+        Assert.True(TaskmasterRules.InStoneWave(TaskmasterRules.StoneWaveRadius - 0.1f));
+        Assert.False(TaskmasterRules.InStoneWave(TaskmasterRules.StoneWaveRadius + 0.1f));
     }
 
     [Fact]

@@ -47,9 +47,9 @@ public static class TaskmasterRules
         TaskUpgrade.Collect => "Friendly mushrooms",
         TaskUpgrade.Nest => "Traitor nest",
         TaskUpgrade.Hunt => "Everyone's enemy",
-        TaskUpgrade.Petrified => "Medusa touch",
+        TaskUpgrade.Petrified => "Stone wave",
         TaskUpgrade.Clean => "Paint with spells",
-        TaskUpgrade.Order => "Lightning fence",
+        TaskUpgrade.Order => "Lightning fence + spare mistake",
         _ => upgrade.ToString(),
     };
 
@@ -164,18 +164,18 @@ public static class TaskmasterRules
         return targetMaxHealth * share * seconds;
     }
 
-    // --- Petrified: medusa touch ------------------------------------------------------------------------------------
+    // --- Petrified: stone wave (Stefan 12-02) --------------------------------------------------------------------
 
-    /// <summary>Chance that a normal enemy the owner kills during the objective leaves a statue behind.</summary>
-    public const float PetrifyChance = 0.2f;
+    /// <summary>A broken statue sends out a ring this wide (m) ...</summary>
+    public const float StoneWaveRadius = 7f;
 
-    /// <summary>At most this many statues per objective ...</summary>
-    public const int MaxStatuesPerObjective = 12;
+    /// <summary>... that takes this long to run out ...</summary>
+    public const float StoneWaveSeconds = 0.5f;
 
-    /// <summary>... and at most one per this many seconds.</summary>
-    public const float StatueCooldown = 1.5f;
+    /// <summary>... and every normal enemy inside turns to stone (frozen) this long.</summary>
+    public const float StoneSeconds = 3f;
 
-    public static bool Petrifies(double roll, int madeThisObjective) => madeThisObjective < MaxStatuesPerObjective && roll < PetrifyChance;
+    public static bool InStoneWave(float distance) => distance <= StoneWaveRadius;
 
     // --- Herding pen (ported from the Llama Pen mod) ------------------------------------------------------------------
 

@@ -27,17 +27,14 @@ internal static class TaskUpgrades
     private static float _lastProgress = -1f;
     private static GameObject? _sniffer;
     private static WorldLabel? _label;
-    private static float _lastStatue = -100f;
     private static float _lastSplash = -100f;
     private static float _lastTick;
 
     // counters for the log and the self-test (reset per objective)
-    public static int Charmed, Pulses, PulseHits, Lures, Lured, Kicks, Decharmed, Bites, Statues, Paints, Zaps, ScaledHits;
+    public static int Charmed, Pulses, PulseHits, Lures, Lured, Kicks, Decharmed, Bites, Paints, Zaps, ScaledHits;
     public static float BonusProgress, BiteDamage;
     public static int SplashLayer = -2;
 
-    /// <summary>Self-test: every owner kill during Petrified Enemies makes a statue.</summary>
-    public static bool ForcePetrify;
 
     /// <summary>The last time limit the levels lengthened (seconds before, after), for the self-test.</summary>
     public static (float Before, float After) LastTimer2;
@@ -49,7 +46,7 @@ internal static class TaskUpgrades
     }
 
     public static string Summary() => FormattableString.Invariant(
-        $"Charmed {Charmed}, pulses {Pulses} ({PulseHits} hits), lures {Lures} ({Lured} pulled), kicks {Kicks}, decharmed {Decharmed}, bites {Bites} ({BiteDamage:0} dmg), statues {Statues}, paints {Paints}, zaps {Zaps}, owner hits scaled {ScaledHits}, bonus progress {BonusProgress:0.##}.");
+        $"Charmed {Charmed}, pulses {Pulses} ({PulseHits} hits), lures {Lures} ({Lured} pulled), kicks {Kicks}, decharmed {Decharmed}, bites {Bites} ({BiteDamage:0} dmg), stone waves {Waves} ({Stoned} stoned), paints {Paints}, zaps {Zaps}, owner hits scaled {ScaledHits}, bonus progress {BonusProgress:0.##}.");
 
     public static void End()
     {
@@ -63,6 +60,7 @@ internal static class TaskUpgrades
         Guards.Clear();
         Biters.Clear();
         OrderStates.Clear();
+        OrderSpareHook.Clear();
         Fence.Clear();
         TaskFx.ClearBeams();
         foreach (var splash in Splashes) if (splash != null) Object.Destroy(splash);
@@ -72,14 +70,15 @@ internal static class TaskUpgrades
         _altarColour = null;
         HuntHealth = null;
         _petrified = null;
+        UpdateStone(0f, true);
+        StatueSpots.Clear();
         _clean = null;
         _label?.Destroy();
         _label = null;
         _markRing = null;
         _markBeam = null;
         _lastProgress = -1f;
-        _lastStatue = -100f;
-        Charmed = Pulses = PulseHits = Lures = Lured = Kicks = Decharmed = Bites = Statues = Paints = Zaps = ScaledHits = 0;
+        Charmed = Pulses = PulseHits = Lures = Lured = Kicks = Decharmed = Bites = Waves = Stoned = Paints = Zaps = ScaledHits = 0;
         BonusProgress = BiteDamage = 0f;
         LastTimer2 = (0f, 0f);
     }
@@ -87,12 +86,14 @@ internal static class TaskUpgrades
     /// <summary>Between objectives: nothing lingers yet (kept as the hook for later effects).</summary>
     public static void Linger(float now)
     {
+        UpdateStone(now);
     }
 
     public static void Tick(TaskUpgrade kind, IAmObjective objective, float now)
     {
         var dt = Math.Clamp(now - _lastTick, 0f, 0.25f);
         _lastTick = now;
+        UpdateStone(now);
         var host = Taskmaster.IsHost;
         switch (kind)
         {
@@ -115,7 +116,7 @@ internal static class TaskUpgrades
                 Hunt(objective.TryCast<HuntTargetObjective>(), now, dt);
                 break;
             case TaskUpgrade.Petrified when host:
-                Petrified(objective.TryCast<PetrifiedEnemiesObjectiveManager>());
+                Petrified(objective.TryCast<PetrifiedEnemiesObjectiveManager>(), now);
                 break;
             case TaskUpgrade.Clean when host:
                 Clean(objective.TryCast<CleanObjectiveManager>());
@@ -631,34 +632,120 @@ internal static class TaskUpgrades
     }
 
     // ================================================================================================================
-    // Petrified: medusa touch (+ levels: more time)
+    // Petrified: stone wave (+ levels: more time)
     // ================================================================================================================
 
     private static PetrifiedEnemiesObjectiveManager? _petrified;
+    private static readonly Dictionary<IntPtr, Vector3> StatueSpots = new();
+    private static readonly HashSet<IntPtr> SeenStatues = new();
+    private static readonly Dictionary<IntPtr, StoneHold> Stone = new();
+    private static readonly Il2CppSystem.Object StoneSource = new();
+    public static readonly Color StoneGrey = new(0.78f, 0.76f, 0.7f, 1f);
 
-    private static void Petrified(PetrifiedEnemiesObjectiveManager? statues)
+    /// <summary>Self-test: stone waves sent, enemies turned to stone, how many are stone right now.</summary>
+    public static int Waves, Stoned;
+    public static int StoneNow => Stone.Count;
+
+    private sealed class StoneHold
     {
-        _petrified = statues != null && !statues.isDespawning ? statues : null;
-        if (_petrified != null) LongerTimer(_petrified.timeLimitTimer, "Petrified Enemies");
+        public FreezeStateHandler? Freeze;
+        public Transform? Body;
+        public float Until;
+        public LineRenderer? Ring;
     }
 
-    /// <summary>An enemy the owner just killed (TaskmasterHook): during Petrified Enemies, maybe a statue takes its place.</summary>
-    public static void OwnerKilled(Enemy? enemy, EnemyHealthContainer health, Vector3 at, bool force = false)
+    private static void Petrified(PetrifiedEnemiesObjectiveManager? statues, float now)
     {
-        var statues = _petrified;
-        if (statues == null || !Taskmaster.On(TaskUpgrade.Petrified) || !Taskmaster.IsHost) return;
-        if (health.IsBoss || (enemy != null && Tough(enemy, health))) return;
-        var now = Time.time;
-        force |= ForcePetrify;
-        if (!force && (now - _lastStatue < TaskmasterRules.StatueCooldown || !TaskmasterRules.Petrifies(Rng.NextDouble(), Statues))) return;
-        var type = enemy == null ? "" : enemy.EnemyType.ToString();
-        var prefab = type.Contains("Shield") && statues.petrifiedShieldCrabPrefab != null ? statues.petrifiedShieldCrabPrefab : statues.petrifiedFleshCrabPrefab;
-        if (prefab == null) return;
-        _lastStatue = now;
-        statues.SpawnPetrifiedEnemy(at, prefab);
-        Statues++;
-        TaskFx.Ring(at, 0.4f, 2.2f, 0.6f, new Color(0.8f, 0.78f, 0.7f, 1f), 0.3f);
-        ModLog.Info($"Taskmaster: a {(type.Length > 0 ? type : "enemy")} turned to stone ({Statues} this objective).");
+        _petrified = statues != null && !statues.isDespawning ? statues : null;
+        if (_petrified == null) return;
+        LongerTimer(_petrified.timeLimitTimer, "Petrified Enemies");
+        if (!Taskmaster.On(TaskUpgrade.Petrified)) return;
+        var list = _petrified.petrifiedEnemies;
+        SeenStatues.Clear();
+        for (var i = 0; list != null && i < list.Count; i++)
+        {
+            var statue = list[i];
+            if (statue == null) continue;
+            var health = statue.healthContainer;
+            if (health != null && health.CurrentHealth <= 0f) continue;
+            StatueSpots[statue.Pointer] = statue.transform.position;
+            SeenStatues.Add(statue.Pointer);
+        }
+
+        List<IntPtr>? gone = null;
+        foreach (var spot in StatueSpots)
+            if (!SeenStatues.Contains(spot.Key)) (gone ??= new List<IntPtr>()).Add(spot.Key);
+        if (gone == null) return;
+        foreach (var key in gone)
+        {
+            StoneWave(StatueSpots[key], now);
+            StatueSpots.Remove(key);
+        }
+    }
+
+    /// <summary>A statue broke: a ring runs out from it and every normal enemy it reaches turns to stone for a while.</summary>
+    public static void StoneWave(Vector3 center, float now)
+    {
+        Waves++;
+        var radius = TaskmasterRules.StoneWaveRadius;
+        TaskFx.Ring(center, 0.5f, radius, TaskmasterRules.StoneWaveSeconds, StoneGrey, 0.5f);
+        TaskFx.Ring(center, 0.3f, radius * 0.7f, TaskmasterRules.StoneWaveSeconds * 0.8f, new Color(0.55f, 0.53f, 0.48f, 1f), 0.3f);
+        var hit = 0;
+        foreach (var (enemy, health, distance) in EnemiesNear(center, radius))
+        {
+            if (!TaskmasterRules.InStoneWave(distance) || health.IsBoss) continue;
+            var key = enemy.Pointer;
+            if (Stone.TryGetValue(key, out var held))
+            {
+                held.Until = now + TaskmasterRules.StoneSeconds;
+                continue;
+            }
+
+            var freeze = enemy.GetComponentInChildren<FreezeStateHandler>();
+            if (freeze == null) continue;
+            freeze.AddFreezeStack(StoneSource);
+            var ring = TaskFx.Persistent("TaskmasterStone", 25, 0.18f, StoneGrey, true);
+            Stone[key] = new StoneHold { Freeze = freeze, Body = enemy.transform, Until = now + TaskmasterRules.StoneSeconds, Ring = ring };
+            hit++;
+            Stoned++;
+        }
+
+        if (Waves <= 5) ModLog.Info($"Taskmaster: a statue broke, the stone wave froze {hit} enemy(ies).");
+    }
+
+    /// <summary>Every frame: keep the stone rings on the frozen enemies, and let them go when their time is up.</summary>
+    private static void UpdateStone(float now, bool releaseAll = false)
+    {
+        if (Stone.Count == 0) return;
+        List<IntPtr>? done = null;
+        foreach (var (key, held) in Stone)
+        {
+            var alive = held.Body != null && !held.Body.WasCollected && held.Body.gameObject.activeInHierarchy;
+            if (releaseAll || !alive || now >= held.Until)
+            {
+                (done ??= new List<IntPtr>()).Add(key);
+                continue;
+            }
+
+            if (held.Ring != null) TaskFx.Circle(held.Ring, held.Body!.position + Vector3.up * 0.15f, 1.1f);
+        }
+
+        if (done == null) return;
+        foreach (var key in done)
+        {
+            var held = Stone[key];
+            try
+            {
+                if (held.Freeze != null && !held.Freeze.WasCollected) held.Freeze.RemoveFreezeStack(StoneSource);
+            }
+            catch
+            {
+                // enemy already gone
+            }
+
+            if (held.Ring != null) Object.Destroy(held.Ring.gameObject);
+            Stone.Remove(key);
+        }
     }
 
     // ================================================================================================================
@@ -763,6 +850,7 @@ internal static class TaskUpgrades
         if (order == null || order.isDespawning) return;
         LongerTimer(order.endTimer, "Order");
         if (!Taskmaster.On(TaskUpgrade.Order)) return;
+        OrderSpareHook.EnsureInstalled();
         var pillars = order.interactableObjects;
         if (pillars == null) return;
         for (var i = 0; i < pillars.Count; i++)
@@ -774,7 +862,7 @@ internal static class TaskUpgrades
             OrderStates[i] = state;
             if (state == before) continue;
             if (state == (int)OrderObjectiveInteractableState.Correct) PillarCorrect(order, i);
-            else if (state == (int)OrderObjectiveInteractableState.Incorrect) PillarWrong();
+            else if (state == (int)OrderObjectiveInteractableState.Incorrect && Time.unscaledTime - OrderSpareHook.LastForgivenAt > 3f) PillarWrong();
         }
 
         if (Fence.LinkCount == 0 || !Cool.TryUse(4, now, TaskmasterRules.ZapInterval)) return;
@@ -866,7 +954,7 @@ internal static class TaskUpgrades
     public static bool OwnHit { get; private set; }
 
     /// <summary>Damage from the owner (the host's wizard) to an enemy, on the host, after resistances; no crit, no player multipliers.</summary>
-    public static void Hurt(EnemyHealthContainer health, float amount, bool own = true)
+    public static void Hurt(HealthContainer health, float amount, bool own = true)
     {
         if (!(amount > 0f)) return;
         var identity = Taskmaster.Identity;

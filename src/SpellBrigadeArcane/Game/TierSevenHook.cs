@@ -39,7 +39,6 @@ internal static class TierSevenHook
     private static bool _active;
     private static bool _bloodthirst;
     private static bool _taskmaster;
-    private static EnemyHealthContainer? _taskKill;
     private static float _minionPercent;
     private static ulong _localClientId;
     private static int _turretId;
@@ -131,7 +130,6 @@ internal static class TierSevenHook
     private static void Prefix(EnemyHealthContainer __instance, ref float amount, DamageInfo damageInfo)
     {
         _pendingTarget = null;
-        _taskKill = null;
         if (!_active || __instance == null || damageInfo == null || TaskUpgrades.OwnHit) return;
         try
         {
@@ -169,21 +167,6 @@ internal static class TierSevenHook
     /// <summary>After every enemy TakeDamage on this PC: on a kill, Bloodthirst's stack. Never throws.</summary>
     private static void Postfix(EnemyHealthContainer __instance)
     {
-        var taskKill = _taskKill;
-        _taskKill = null;
-        if (taskKill != null && __instance != null && taskKill.Pointer == __instance.Pointer)
-        {
-            try
-            {
-                if (__instance.IsHealthZero())
-                    TaskUpgrades.OwnerKilled(__instance.GetComponentInParent<Enemy>(), __instance, __instance.transform.position);
-            }
-            catch (Exception ex)
-            {
-                Fail(ex);
-            }
-        }
-
         var target = _pendingTarget;
         _pendingTarget = null;
         if (target == null || __instance == null || target.Pointer != __instance.Pointer) return;
@@ -199,7 +182,7 @@ internal static class TierSevenHook
         }
     }
 
-    /// <summary>Taskmaster on the owner's hit: Hunt levels scale hits on the target, Clean splashes, Petrified watches for the kill.</summary>
+    /// <summary>Taskmaster on the owner's hit: Hunt levels scale hits on the target, Clean splashes.</summary>
     private static void TaskHit(EnemyHealthContainer health, ref float amount)
     {
         switch (Taskmaster.Kind)
@@ -213,9 +196,6 @@ internal static class TierSevenHook
                 return;
             case TaskUpgrade.Clean:
                 TaskUpgrades.OwnerHitAt(health.transform.position);
-                return;
-            case TaskUpgrade.Petrified:
-                if (health.CurrentHealth > 0f) _taskKill = health;
                 return;
         }
     }
