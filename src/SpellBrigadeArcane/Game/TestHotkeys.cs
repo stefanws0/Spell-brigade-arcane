@@ -100,7 +100,7 @@ internal static class TestHotkeys
         ModLog.Info("TestHotkeys: dropped a Health Potion next to you.");
     }
 
-    /// <summary>Alt+1..Alt+0: switch one Taskmaster objective upgrade on/off for testing, and (host, no objective running) start its objective.</summary>
+    /// <summary>Alt+1..Alt+0: spawn one side objective with its Taskmaster upgrade on (host; a running objective is ended first).</summary>
     private static void TaskmasterKeys(Keyboard keyboard)
     {
         foreach (var upgrade in TaskmasterRules.HotkeyOrder)
@@ -109,7 +109,7 @@ internal static class TestHotkeys
             var key = keyboard[(Key)((int)Key.Digit1 + (digit + 9) % 10)];
             if (key == null || !key.wasPressedThisFrame) continue;
             ModLog.Step($"TestHotkeys: Alt+{digit} Taskmaster {upgrade}");
-            ModLog.Info("TestHotkeys: " + Taskmaster.ToggleAndStart(upgrade));
+            ModLog.Info($"TestHotkeys: Alt+{digit}: " + Taskmaster.Spawn(upgrade));
             return;
         }
     }

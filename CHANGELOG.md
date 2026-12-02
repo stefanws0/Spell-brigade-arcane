@@ -15,7 +15,7 @@
   - Order, lightning fence: correct pillars are linked by lightning that zaps enemies; a wrong pillar takes it down.
   - The game has no Nest objective yet (only its name), so its upgrade waits for it.
 - Co-op: the upgrades run on the host for the host's own Taskmaster; a co-op client only sees their treasure sniffer.
-- Test hotkeys (`[Debug] TestHotkeys`): Alt+1 to Alt+0 switch one upgrade on without the Mastery and, as host with no objective running, start its objective: Alt+1 Herding, Alt+2 Push, Alt+3 Capture, Alt+4 Sacrifice, Alt+5 Collect, Alt+6 Nest, Alt+7 Hunt, Alt+8 Petrified Enemies, Alt+9 Clean, Alt+0 Order.
+- Test hotkeys (`[Debug] TestHotkeys`): Alt+1 to Alt+0 spawn a side objective with its upgrade on (host; a running objective is ended first): Alt+1 Herding, Alt+2 Push, Alt+3 Capture, Alt+4 Sacrifice, Alt+5 Collect, Alt+6 Nest, Alt+7 Hunt, Alt+8 Petrified Enemies, Alt+9 Clean, Alt+0 Order.
 
 ## 0.6.0
 

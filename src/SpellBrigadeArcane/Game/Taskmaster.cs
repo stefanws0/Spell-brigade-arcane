@@ -76,6 +76,7 @@ internal static class Taskmaster
     public static void Update(float now)
     {
         TaskFx.Update();
+        StartPending();
         var identity = MissionBonuses.Identity;
         if (identity == null)
         {
@@ -155,7 +156,67 @@ internal static class Taskmaster
         _endedAt = Time.time;
     }
 
-    /// <summary>Test hotkey / self-test: switch one upgrade on (or off) and, as host with no objective running, start its objective.</summary>
+    private static TaskUpgrade? _pending;
+    private static float _pendingUntil;
+
+    /// <summary>
+    /// Test hotkey (Alt+digit): spawn this objective now, with its upgrade on. A running objective is ended first (as a
+    /// success) and the new one starts as soon as the game has cleared it away (within 15 s).
+    /// </summary>
+    public static string Spawn(TaskUpgrade upgrade)
+    {
+        Switches.Force(upgrade, true);
+        if (upgrade == TaskUpgrade.Nest) return "the game has no Nest objective (only its name), so nothing to start.";
+        var director = ObjectiveDirector.Instance;
+        if (director == null) return "not in a run.";
+        if (!director.IsServer) return "only the host can start objectives.";
+        var active = director.ActiveObjective;
+        if (active != null)
+        {
+            try
+            {
+                active.EndObjective(true);
+            }
+            catch (Exception ex)
+            {
+                return $"couldn't end the running objective ({ex.Message}).";
+            }
+        }
+
+        _pending = upgrade;
+        _pendingUntil = Time.time + 15f;
+        return $"{TaskmasterRules.ObjectiveName(upgrade)} objective coming up{(active != null ? " (ended the running one)" : "")}.";
+    }
+
+    /// <summary>Starts a spawn the hotkey asked for, once no objective is running. Every frame.</summary>
+    private static void StartPending()
+    {
+        if (_pending == null) return;
+        if (Time.time > _pendingUntil)
+        {
+            ModLog.Info($"Taskmaster: gave up starting {_pending.Value}: the last objective didn't clear away in 15 s.");
+            _pending = null;
+            return;
+        }
+
+        var director = ObjectiveDirector.Instance;
+        if (director == null || !director.IsServer || director.ActiveObjective != null) return;
+        if (_endedAt >= 0f && Time.time - _endedAt < 2f) return;
+        if (!Enum.TryParse<Objective>(TaskmasterRules.ObjectiveName(_pending.Value), out var type)) return;
+        var upgrade = _pending.Value;
+        _pending = null;
+        try
+        {
+            var started = director.StartObjective(type);
+            ModLog.Info(started == null ? $"Taskmaster: the game started no {type} objective." : $"Taskmaster: hotkey started a {type} objective ({TaskmasterRules.Title(upgrade)} on).");
+        }
+        catch (Exception ex)
+        {
+            ModLog.Warn($"Taskmaster: starting {type} failed ({ex.Message}).");
+        }
+    }
+
+    /// <summary>Self-test: switch one upgrade on (or off) and, as host with no objective running, start its objective.</summary>
     public static string ToggleAndStart(TaskUpgrade upgrade, bool? on = null, bool start = true)
     {
         var state = on ?? !Switches.IsForced(upgrade);
