@@ -38,6 +38,7 @@ internal static class TierSevenHook
     private static bool _installed;
     private static bool _active;
     private static bool _bloodthirst;
+    private static bool _taskmaster;
     private static float _minionPercent;
     private static ulong _localClientId;
     private static int _turretId;
@@ -58,8 +59,9 @@ internal static class TierSevenHook
         var identity = MissionBonuses.Identity;
         _minionPercent = MissionBonuses.MinionDamagePercent;
         _bloodthirst = MissionBonuses.BloodthirstActive;
+        _taskmaster = Taskmaster.WantsHits;
         var wanted = identity != null && _errors < MaxErrors &&
-                     (_minionPercent > 0f || _bloodthirst);
+                     (_minionPercent > 0f || _bloodthirst || _taskmaster || BirdMark.Any || CoopSync.AnyMinion);
         if (!wanted)
         {
             if (_active) EndMission();
@@ -125,14 +127,32 @@ internal static class TierSevenHook
     }
 
     /// <summary>Before every enemy TakeDamage on this PC: scales the local player's hits and notes what the postfix needs. Never throws.</summary>
-    private static void Prefix(EnemyHealthContainer __instance, ref float amount, DamageInfo damageInfo)
+    private static void Prefix(EnemyHealthContainer __instance, ref float amount, DamageInfo damageInfo, ref bool hitIsCritical)
     {
         _pendingTarget = null;
-        if (!_active || __instance == null || damageInfo == null) return;
+        if (!_active || __instance == null || damageInfo == null || TaskUpgrades.OwnHit) return;
         try
         {
             var fromPlayer = damageInfo.TryCast<PlayerDamageInfo>();
-            if (fromPlayer == null || fromPlayer.OwnerClientId != _localClientId) return;
+            if (fromPlayer == null) return;
+            if (fromPlayer.OwnerClientId != _localClientId)
+            {
+                RemoteHit(__instance, fromPlayer.OwnerClientId, damageInfo, ref amount);
+                return;
+            }
+            if (!hitIsCritical && BirdMark.Any && BirdMark.IsMarked(__instance))
+            {
+                // Collector Mastery: a marked enemy takes a sure crit (the game rolls crits before TakeDamage, so a
+                // non-crit hit gets the wizard's crit multiplier here and is flagged critical for the popup)
+                var plain = amount;
+                var multiplier = CollectorRules.CritMultiplier(fromPlayer.CriticalDamage);
+                amount *= multiplier;
+                hitIsCritical = true;
+                if (BirdMark.Crits++ < LoggedEvents)
+                    ModLog.Info(FormattableString.Invariant($"Collector: hit on a marked enemy made critical, {plain:0.#} -> {amount:0.#} (crit damage {fromPlayer.CriticalDamage:0.##} -> x{multiplier:0.##})."));
+            }
+
+            if (_taskmaster) TaskHit(__instance, ref amount);
 
             var spellHit = damageInfo.TryCast<PlayerSpellDamageInfo>();
             var spell = spellHit != null ? spellHit.Spell : default;
@@ -161,9 +181,32 @@ internal static class TierSevenHook
         }
     }
 
+    /// <summary>
+    /// Co-op host: a joined player's hit (CoopSync). Their Taskmaster counts like the owner's (Hunt levels, Clean
+    /// splashes) and their Minionmancer levels scale their Summon and Turret hits. Bloodthirst stacks and Magpie
+    /// marks stay on their own PC for now.
+    /// </summary>
+    private static void RemoteHit(EnemyHealthContainer health, ulong owner, DamageInfo damageInfo, ref float amount)
+    {
+        if (!CoopSync.TryGet(owner, out var theirs)) return;
+        if (_taskmaster && theirs.HasTaskmaster) TaskHit(health, ref amount);
+        if (!(theirs.MinionPercent > 0f)) return;
+        var spellHit = damageInfo.TryCast<PlayerSpellDamageInfo>();
+        if (spellHit == null) return;
+        var spell = spellHit.Spell;
+        if (spell != SpellType.Summon && spell != SpellType.Turret) return;
+        var before = amount;
+        amount = TierSeven.ScaleHit(amount, true, theirs.MinionPercent, 0);
+        if (!amount.Equals(before) && _remoteHits++ < LoggedEvents)
+            ModLog.Info(FormattableString.Invariant($"TierSeven: joined player {owner}'s {spell} hit: {before:0.#} -> {amount:0.#}."));
+    }
+
+    private static int _remoteHits;
+
     /// <summary>After every enemy TakeDamage on this PC: on a kill, Bloodthirst's stack. Never throws.</summary>
     private static void Postfix(EnemyHealthContainer __instance)
     {
+
         var target = _pendingTarget;
         _pendingTarget = null;
         if (target == null || __instance == null || target.Pointer != __instance.Pointer) return;
@@ -176,6 +219,24 @@ internal static class TierSevenHook
         catch (Exception ex)
         {
             Fail(ex);
+        }
+    }
+
+    /// <summary>Taskmaster on the owner's hit: Hunt levels scale hits on the target, Clean splashes.</summary>
+    private static void TaskHit(EnemyHealthContainer health, ref float amount)
+    {
+        switch (Taskmaster.Kind)
+        {
+            case TaskUpgrade.Hunt:
+                var hunt = TaskUpgrades.HuntHealth;
+                if (hunt == null || hunt.Pointer != health.Pointer || !(Taskmaster.Factor > 1f)) return;
+                amount *= Taskmaster.Factor;
+                if (TaskUpgrades.ScaledHits++ < LoggedEvents)
+                    ModLog.Info(FormattableString.Invariant($"Taskmaster: your hit on the hunt target x{Taskmaster.Factor:0.##} ({amount:0.#})."));
+                return;
+            case TaskUpgrade.Clean:
+                TaskUpgrades.OwnerHitAt(health.transform.position);
+                return;
         }
     }
 

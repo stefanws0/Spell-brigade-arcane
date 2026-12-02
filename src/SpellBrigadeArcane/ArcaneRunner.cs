@@ -53,6 +53,15 @@ public class ArcaneRunner : MonoBehaviour
 
         try
         {
+            CoopSync.Tick(now);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("coop-sync", ex, now);
+        }
+
+        try
+        {
             PotionBeltRunner.Tick(now);
         }
         catch (Exception ex)
@@ -86,6 +95,15 @@ public class ArcaneRunner : MonoBehaviour
         catch (Exception ex)
         {
             ModLog.ErrorThrottled("gamble-shop", ex, now);
+        }
+
+        try
+        {
+            Taskmaster.Update(now);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("taskmaster-update", ex, now);
         }
 
         try

@@ -181,25 +181,67 @@ public class SeventhTierTests
     }
 
     [Fact]
-    public void CollectorMastery_IsNotForSaleButTheStatLevelsAre()
+    public void CollectorMastery_Magpie_IsForSale()
     {
         var def = Catalog.Get(Defs, ArcaneId.Collector);
-        Assert.True(def.MasteryLocked);
-        for (var level = 0; level < def.MaxLevel - 1; level++)
-            Assert.Equal(BuyResult.Ok, new ButtonView(level, def.MaxLevel, def.MasteryRevealLevel, true, 99999, 10, false, true).Check);
-        var last = new ButtonView(def.MaxLevel - 1, def.MaxLevel, def.MasteryRevealLevel, true, 99999, 10, false, true);
-        Assert.Equal(BuyResult.Locked, last.Check);
-        Assert.True(last.NotForSale);
-        var maxed = new ButtonView(def.MaxLevel, def.MaxLevel, def.MasteryRevealLevel, true, 99999, 10, false, true);
-        Assert.Equal(BuyResult.Maxed, maxed.Check); // an old save that already has it stays maxed
-        Assert.False(Catalog.Get(Defs, ArcaneId.Gamble).MasteryLocked);
+        Assert.False(def.MasteryLocked);
+        Assert.Equal("Magpie", def.MasteryName);
+        var last = new ButtonView(def.MaxLevel - 1, def.MaxLevel, def.MasteryRevealLevel, true, 99999, 10, false, false);
+        Assert.Equal(BuyResult.Ok, last.Check);
+    }
+
+    [Theory]
+    [InlineData(1.5f, 1.5f)]   // a factor
+    [InlineData(0.75f, 1.75f)] // a bonus
+    [InlineData(100f, 2f)]     // a percent
+    [InlineData(0f, 1.5f)]
+    [InlineData(float.NaN, 1.5f)]
+    [InlineData(40f, 1.5f)]    // +40% is floored at 1.5x
+    [InlineData(300f, 4f)]
+    public void CritMultiplier_ReadsEveryWayTheGameWritesIt(float critDamage, float expected)
+    {
+        Assert.Equal(expected, CollectorRules.CritMultiplier(critDamage), 3);
+    }
+
+    [Fact]
+    public void Bird_DivesOntoTheTarget_AndStrikes()
+    {
+        var owner = new System.Numerics.Vector3(0f, 0f, 0f);
+        var brain = new BirdBrain(owner + new System.Numerics.Vector3(0f, BirdBrain.Height, 0f));
+        var target = new System.Numerics.Vector3(12f, 0f, 0f);
+        Assert.True(brain.Dive(target));
+        Assert.Equal(BirdState.Diving, brain.State);
+        var struck = false;
+        for (var i = 0; i < 300 && !struck; i++) struck = brain.Tick(1f / 60f, owner, System.Array.Empty<OrbSpot>()).Struck;
+        Assert.True(struck);
+        Assert.Equal(BirdState.Idle, brain.State);
+    }
+
+    [Fact]
+    public void Bird_DoesNotDiveWhileCarrying()
+    {
+        var owner = new System.Numerics.Vector3(0f, 0f, 0f);
+        var brain = new BirdBrain(owner + new System.Numerics.Vector3(0f, BirdBrain.Height, 0f));
+        var orb = new OrbSpot(1, new System.Numerics.Vector3(8f, 0f, 0f));
+        for (var i = 0; i < 400 && brain.Carried.Count == 0; i++) brain.Tick(1f / 60f, owner, new[] { orb });
+        Assert.NotEmpty(brain.Carried);
+        Assert.False(brain.Dive(new System.Numerics.Vector3(-10f, 0f, 0f)));
+    }
+
+    [Fact]
+    public void CanDive_NeedsMasteryCooldownAndAnIdleBird()
+    {
+        Assert.True(CollectorRules.CanDive(true, 20f, 12f, true));
+        Assert.False(CollectorRules.CanDive(false, 20f, 12f, true));
+        Assert.False(CollectorRules.CanDive(true, 10f, 12f, true));
+        Assert.False(CollectorRules.CanDive(true, 20f, 12f, false));
     }
 
     [Fact]
     public void ComingSoon_IsLockedEvenWhenUnlocked()
     {
         var p = new Progress(Defs);
-        var view = ButtonView.For(Catalog.Get(Defs, ArcaneId.Taskmaster), p, unlocked: true, gold: 99999, price: 10);
+        var view = ButtonView.For(Catalog.Get(Defs, ArcaneId.Minionmancer), p, unlocked: true, gold: 99999, price: 10);
         Assert.Equal(BuyResult.Locked, view.Check);
         Assert.False(view.CanBuy);
         var collector = ButtonView.For(Catalog.Get(Defs, ArcaneId.Collector), p, unlocked: true, gold: 99999, price: 10);

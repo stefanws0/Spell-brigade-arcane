@@ -156,17 +156,14 @@ public static class Catalog
         // Seventh tier (spec 29 Nov): levels raise new stats only, each Mastery adds a mechanic the game lacks.
         new EnchantmentDef(ArcaneId.Collector, SeventhTier, false, "Collector",
             "A <b>bird</b> flies out to grab XP orbs beyond your reach and brings them to you. Each level makes the orbs it brings worth more, and it carries more per trip at levels 3 and 5.",
-            "Collector Mastery",
-            "Coming soon.",
-            maxLevel, new StatGain(CollectorRules.OrbValueStat, 25f, "Collector Orb Value", isGameStat: false))
-        {
-            MasteryLocked = true, // 0.6.0: the Collector Mastery slot is still open (Stefan, 29 Nov)
-        },
-        new EnchantmentDef(ArcaneId.Taskmaster, SeventhTier, true, "Taskmaster",
-            "Side objectives <b>progress faster</b>: circles fill, bars charge and herded llamas walk faster.",
-            "Taskmaster",
-            "Every side objective gets its own helper. <i>Coming soon.</i>",
-            maxLevel, new StatGain("TaskmasterProgress", 25f, "Objective Progress", isGameStat: false)),
+            "Magpie",
+            FormattableString.Invariant($"The bird also fetches <b>health potions</b>, and every <b>{CollectorRules.DiveInterval:0} s</b> it dives onto the nearest elite or boss and <b>marks</b> it for <b>{CollectorRules.MarkSeconds:0} s</b>: every hit on a marked enemy is a <b>critical hit</b>."),
+            maxLevel, new StatGain(CollectorRules.OrbValueStat, 25f, "Collector Orb Value", isGameStat: false)),
+        new EnchantmentDef(ArcaneId.Taskmaster, SeventhTier, false, "Taskmaster",
+            "Side objectives <b>progress faster</b>: circles fill, altars charge, sludge needs less cleaning and herded llamas walk faster. Item, statue and pillar objectives get more time instead.",
+            "Objective Upgrades",
+            "Every side objective gets its own helper: <b>crabs kick cores</b>, circles <b>pulse</b>, altars <b>lure</b> enemies, a <b>sniffer</b> finds items, killing the hunt target starts a <b>golden frenzy</b>, kills leave <b>statues</b>, spells <b>clean</b> sludge, pillars raise a <b>lightning fence</b> and penned llamas stay put.",
+            maxLevel, new StatGain(TaskmasterRules.ProgressStat, 25f, "Objective Progress", isGameStat: false)),
         new EnchantmentDef(ArcaneId.Minionmancer, SeventhTier, true, "Minionmancer", // locked for 0.6.0 (Stefan, 30 Nov): first release is Collector + Gamble
             "Your <b>summons and turrets</b> deal more Damage.",
             "Bloodthirst",

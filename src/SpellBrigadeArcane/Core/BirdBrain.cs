@@ -17,10 +17,13 @@ public enum BirdState
 
     /// <summary>Flying back to the owner with what it carries.</summary>
     Returning,
+
+    /// <summary>Collector Mastery: plunging onto a tough enemy to mark it.</summary>
+    Diving,
 }
 
 /// <summary>What happened in one tick: the orb picked up (if any) and whether the carried orbs were handed over.</summary>
-public readonly record struct BirdStep(int? Picked, bool Delivered);
+public readonly record struct BirdStep(int? Picked, bool Delivered, bool Struck = false);
 
 /// <summary>
 /// The Collector bird's behaviour, free of Unity so it can be tested: it circles the owner, flies to the nearest orb
@@ -155,6 +158,29 @@ public sealed class BirdBrain
     /// <summary>Removes one carried orb that no longer exists.</summary>
     public void Lost(int key) => _carried.Remove(key);
 
+    /// <summary>Collector Mastery: dive onto a tough enemy at this spot (only from circling, with nothing carried).</summary>
+    public bool Dive(Vector3 target)
+    {
+        if (State != BirdState.Idle || _carried.Count > 0) return false;
+        DiveTarget = target;
+        _chaseTime = 0f;
+        State = BirdState.Diving;
+        return true;
+    }
+
+    /// <summary>Where the dive aims (the game layer follows the moving enemy every frame).</summary>
+    public Vector3 DiveTarget { get; set; }
+
+    /// <summary>The dive hits when this close, at this speed (a fast, steep plunge).</summary>
+    public const float StrikeRange = 1.6f;
+    public const float DiveSpeed = Speed * 1.8f;
+
+    /// <summary>Calls off a dive (the enemy died or left); the bird goes back to circling.</summary>
+    public void CancelDive()
+    {
+        if (State == BirdState.Diving) State = BirdState.Idle;
+    }
+
     public BirdStep Tick(float dt, Vector3 owner, IReadOnlyList<OrbSpot> orbs)
     {
         if (!(dt > 0f)) return default;
@@ -169,8 +195,22 @@ public sealed class BirdBrain
         _clock += dt;
         int? picked = null;
         var delivered = false;
+        var struck = false;
         switch (State)
         {
+            case BirdState.Diving:
+                _chaseTime += dt;
+                var aim = DiveTarget + new Vector3(0f, GrabHeight + 0.6f, 0f);
+                FlyTo(aim, DiveSpeed, dt, Speed);
+                if (Vector3.Distance(Position, aim) <= StrikeRange || (Flat(Position - aim).Length() <= StrikeRange && Position.Y - aim.Y <= MinClearance + StrikeRange))
+                {
+                    struck = true;
+                    State = BirdState.Idle;
+                }
+                else if (_chaseTime > GiveUpSeconds) State = BirdState.Idle;
+
+                break;
+
             case BirdState.Idle:
                 Loiter(owner, dt);
                 Target = Nearest(Position, owner, orbs);
@@ -223,7 +263,7 @@ public sealed class BirdBrain
                 break;
         }
 
-        return new BirdStep(picked, delivered);
+        return new BirdStep(picked, delivered, struck);
     }
 
     /// <summary>Where to aim for an orb: straight above it at cruise height while far, diving down to it in the last stretch.</summary>

@@ -40,4 +40,29 @@ public static class CollectorRules
         if (purpleXp > 0f && carriedXp >= purpleXp - 0.001f) return 2;
         return 1;
     }
+
+    // --- Mastery: Magpie (Stefan 12-02) -----------------------------------------------------------------------------
+
+    /// <summary>The bird dives onto the nearest elite or boss this often (s) ...</summary>
+    public const float DiveInterval = 12f;
+
+    /// <summary>... within this distance of the wizard ...</summary>
+    public const float DiveReach = 25f;
+
+    /// <summary>... and marks it this long (s): every hit on a marked enemy is a critical hit.</summary>
+    public const float MarkSeconds = 5f;
+
+    /// <summary>The bird is ready to dive again: it has the Mastery, the cooldown is over and it isn't busy.</summary>
+    public static bool CanDive(bool mastery, float now, float nextDive, bool idle) => mastery && idle && now >= nextDive;
+
+    /// <summary>
+    /// The damage multiplier of a crit from the hit's CriticalDamage value, whichever way the game writes it (a factor
+    /// like 1.5, a bonus like 0.5, or a percent like 50), kept between 1.5x and 5x.
+    /// </summary>
+    public static float CritMultiplier(float criticalDamage)
+    {
+        if (!float.IsFinite(criticalDamage) || criticalDamage <= 0f) return 1.5f;
+        var m = criticalDamage > 10f ? 1f + criticalDamage / 100f : criticalDamage > 1f ? criticalDamage : 1f + criticalDamage;
+        return Math.Clamp(m, 1.5f, 5f);
+    }
 }

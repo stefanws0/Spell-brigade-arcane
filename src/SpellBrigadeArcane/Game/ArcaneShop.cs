@@ -50,6 +50,7 @@ internal static class ArcaneShop
             try
             {
                 ArcaneColumn.Build(buyer, OnHighlight, OnClick, OnMiddleClick);
+                ShopFitter.Reset();
             }
             catch (Exception ex)
             {
@@ -84,6 +85,7 @@ internal static class ArcaneShop
         var gold = GameUpgrades.Gold;
         var total = GameUpgrades.TotalBought;
         if (open && !_wasOpen) LogOpened();
+        if (open) ShopFitter.Tick(buyer, !_wasOpen, now);
         if (open && (!_wasOpen || gold != _lastGold || total != _lastTotal)) SafeRefresh(now);
         _wasOpen = open;
         _lastGold = gold;

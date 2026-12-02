@@ -46,8 +46,17 @@ internal static class MissionBonuses
     /// <summary>The Collector's level this mission (0-6), for the bird's look stage.</summary>
     public static int CollectorLevel { get; private set; }
 
-    /// <summary>The Collector's Mastery (coming soon) is owned this mission.</summary>
-    public static bool CollectorMasteryActive { get; private set; }
+    /// <summary>The Collector's Mastery (Magpie) is owned this mission, or the self-test forces it.</summary>
+    public static bool CollectorMasteryActive
+    {
+        get => _collectorMastery || ForceCollectorMastery;
+        private set => _collectorMastery = value;
+    }
+
+    private static bool _collectorMastery;
+
+    /// <summary>Self-test: the Collector's Mastery runs without owning it.</summary>
+    public static bool ForceCollectorMastery;
 
     /// <summary>The Collector's level bonus on orbs the bird brings, in percent (0 without levels).</summary>
     public static float CollectorOrbPercent { get; private set; }
@@ -58,11 +67,25 @@ internal static class MissionBonuses
     /// <summary>Minionmancer's Mastery (Bloodthirst) is owned this mission.</summary>
     public static bool BloodthirstActive { get; private set; }
 
+    /// <summary>Taskmaster's level bonus on objective progress, in percent (0 without levels).</summary>
+    public static float TaskmasterProgressPercent { get; private set; }
+
+    /// <summary>Taskmaster's Mastery (every objective upgrade) is owned this mission.</summary>
+    public static bool TaskmasterMasteryActive { get; private set; }
+
     /// <summary>Gamble's gambles for this mission (0 without levels).</summary>
     public static int GambleCharges { get; private set; }
 
     /// <summary>Gamble's Mastery (Loaded Dice: better odds) is owned this mission.</summary>
     public static bool LoadedDiceActive { get; private set; }
+
+    /// <summary>What a co-op host has to know about this mission's levels to make them count (see <see cref="CoopSync"/>).</summary>
+    public static CoopBonuses ForCoop() => new(
+        LongShotActive && ModConfig.LongShot.Value,
+        MinionDamagePercent,
+        TaskmasterMasteryActive,
+        TaskmasterProgressPercent,
+        _spellBonuses.Select(b => new CoopSpellBonus(b.Stat, b.Amount, b.IsPercent)).ToList());
 
     public static void Tick(float now)
     {
@@ -133,6 +156,8 @@ internal static class MissionBonuses
         CollectorOrbPercent = RunBonuses.ModStat(ArcaneState.Defs, levelOf, CollectorRules.OrbValueStat);
         MinionDamagePercent = RunBonuses.ModStat(ArcaneState.Defs, levelOf, TierSeven.MinionDamageStat);
         BloodthirstActive = ArcaneState.Def(ArcaneId.Minionmancer).HasMastery(levelOf(ArcaneId.Minionmancer));
+        TaskmasterProgressPercent = RunBonuses.ModStat(ArcaneState.Defs, levelOf, TaskmasterRules.ProgressStat);
+        TaskmasterMasteryActive = ArcaneState.Def(ArcaneId.Taskmaster).HasMastery(levelOf(ArcaneId.Taskmaster));
         GambleCharges = Gamble.Charges(RunBonuses.ModStat(ArcaneState.Defs, levelOf, Gamble.ChargesStat));
         LoadedDiceActive = ArcaneState.Def(ArcaneId.Gamble).HasMastery(levelOf(ArcaneId.Gamble));
 
@@ -148,7 +173,8 @@ internal static class MissionBonuses
         ModLog.Info($"MissionBonuses: levels {Describe(levelOf)}; {modifiers.Count} character bonus(es) to send, " +
                     $"{_spellBonuses.Count} per-spell bonus(es), Prism {(_prism != null ? "on" : "off")}, Potion Belt {(PotionBeltActive ? "on" : "off")}, Long Shot {(LongShotActive ? "on" : "off")}, " +
                     FormattableString.Invariant($"Collector {(CollectorActive ? "on" : "off")} (orb value +{CollectorOrbPercent:0.#}%, {CollectorCapacity} per trip), ") +
-                    FormattableString.Invariant($"minion Damage +{MinionDamagePercent:0.#}% (Bloodthirst {(BloodthirstActive ? "on" : "off")}), Gamble {GambleCharges} (Loaded Dice {(LoadedDiceActive ? "on" : "off")})."));
+                    FormattableString.Invariant($"minion Damage +{MinionDamagePercent:0.#}% (Bloodthirst {(BloodthirstActive ? "on" : "off")}), Gamble {GambleCharges} (Loaded Dice {(LoadedDiceActive ? "on" : "off")}), ") +
+                    FormattableString.Invariant($"Taskmaster objective progress +{TaskmasterProgressPercent:0.#}% (Mastery {(TaskmasterMasteryActive ? "on" : "off")})."));
         if (modifiers.Count > 0)
         {
             _verifyAt = now + VerifyDelay;
@@ -292,6 +318,8 @@ internal static class MissionBonuses
         BloodthirstActive = false;
         GambleCharges = 0;
         LoadedDiceActive = false;
+        TaskmasterProgressPercent = 0f;
+        TaskmasterMasteryActive = false;
         SpellsDone.Clear();
         VerifyStats.Clear();
     }
