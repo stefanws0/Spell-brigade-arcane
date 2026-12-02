@@ -18,6 +18,7 @@ internal static class Frenzy
     private static PlayerStats? _owner;
     private static float _until = -1f;
     private static GameObject? _aura;
+    private static float _nextSparkle;
 
     /// <summary>Self-test: frenzies started, and whether one runs now.</summary>
     public static int Started;
@@ -68,6 +69,12 @@ internal static class Frenzy
             // the last 2 s it blinks, so the end doesn't come out of nowhere
             var left = _until - now;
             _aura.SetActive(left > 2f || Mathf.Repeat(left * 4f, 1f) > 0.35f);
+            // r22: the ground circle alone didn't read while running; a small gold sparkle every 1.2 s rides along
+            if (at != null && now >= _nextSparkle && left > 2f)
+            {
+                _nextSparkle = now + 1.2f;
+                GameVfx.Play(GameVfx.Burst, at.Value + Vector3.up * 0.9f, 1.8f, 1f, TaskFx.Gold, true);
+            }
         }
     }
 

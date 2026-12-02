@@ -264,8 +264,13 @@ internal static class TaskmasterSelfTest
             {
                 var fetched = CollectorBird.PotionsFetched;
                 var delivered = CollectorBird.PotionsDelivered;
-                var potionAt = OpenGround(player!.Value, 12f);
+                // r22: OpenGround's spot gave no potion at all; back to r21's spot (which worked), counted for the log
+                var potionAt = player!.Value + new Vector3(12f, 0f, 0f);
+                var before = UnityEngine.Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<HealthPickup>()).Length;
                 spawner!.SpawnPickup(potionAt, Quaternion.identity, prefab!);
+                yield return 0.3f;
+                var after = UnityEngine.Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<HealthPickup>()).Length;
+                Mark(F($"potion spawned at {potionAt}: health pickups {before} -> {after}, bird {CollectorBird.State}, carrying {CollectorBird.CarriedCount}"));
                 var bird = CollectorBird.BirdTransform;
                 if (bird != null) CloseUpFollow(bird, 11f); // r21: a fixed spot missed the grab; ride along with the bird
                 else CloseUp(potionAt, 12f);
@@ -308,6 +313,8 @@ internal static class TaskmasterSelfTest
             CloseUpFollow(elite.transform, 14f);
             yield return 0.25f;
             Capture("collector-mark");
+            if (BirdMark.Made <= made)
+                Mark(F($"no mark: bird {CollectorBird.State} at {CollectorBird.BirdAt}, elite at {elite.transform.position}, elite health {health!.CurrentHealth:0}"));
             Check(BirdMark.Made > made && BirdMark.IsMarked(health!), "the dive marked the elite (gold circle)");
 
             // a normal hit from the wizard on the marked elite turns critical

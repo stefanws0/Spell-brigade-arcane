@@ -296,8 +296,9 @@ internal static class TaskUpgrades
 
         // the burst sits where crab and core meet, small enough not to hide either
         var hit = Vector3.Lerp(guard.To, c, 0.5f);
-        if (GameVfx.Play(GameVfx.Shockwave, hit, 2.5f, 1f, TaskFx.Gold, true, GameVfx.ShockwaveDrops) == null) TaskFx.Ring(hit, 0.3f, 1.5f, 0.35f, TaskFx.Gold, 0.12f);
-        GameVfx.Play(GameVfx.Burst, hit + Vector3.up * 0.4f, 1.6f, 1f, TaskFx.Gold, true);
+        // r22: the shockwave ring swallowed the crab and flashed it white; a small burst at the contact point is enough
+        hit = Vector3.Lerp(guard.To, c, 0.7f);
+        GameVfx.Play(GameVfx.Burst, hit + Vector3.up * 0.3f, 1.1f, 0.8f, TaskFx.Gold, false);
         Kicks++;
         if (Kicks <= 3)
         {
@@ -902,6 +903,15 @@ internal static class TaskUpgrades
             for (var i = 0; i < original.Length; i++) swap[i] = stone;
             r.sharedMaterials = swap;
             held.Swapped.Add((r, original));
+            if (!isSkinned)
+            {
+                // r22: the ticks' own property block (the game's flash/glow values) turned the statue material chalk
+                // white; the stone gets a clean block while it is on, the original goes back on release
+                var block = new MaterialPropertyBlock();
+                r.GetPropertyBlock(block);
+                held.Tinted.Add((r, block));
+                r.SetPropertyBlock(new MaterialPropertyBlock());
+            }
         }
     }
 

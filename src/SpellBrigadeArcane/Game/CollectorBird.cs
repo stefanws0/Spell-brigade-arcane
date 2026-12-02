@@ -75,6 +75,7 @@ internal static class CollectorBird
     public static BirdState? State => _brain?.State;
     public static Vector3? BirdAt => _bird == null ? null : _bird.transform.position;
     public static Transform? BirdTransform => _bird == null ? null : _bird.transform;
+    public static int CarriedCount => _brain == null ? 0 : _brain.Carried.Count;
 
     /// <summary>Self-test: the next dive may start now.</summary>
     public static void DiveNow() => _nextDive = 0f;
@@ -130,7 +131,18 @@ internal static class CollectorBird
         if (step.Struck && _dive != null)
         {
             var (enemy, health) = _dive.Value;
-            if (enemy != null && health != null && health.CurrentHealth > 0f) BirdMark.Add(enemy, health);
+            if (enemy != null && health != null && health.CurrentHealth > 0f)
+            {
+                try
+                {
+                    BirdMark.Add(enemy, health);
+                }
+                catch (Exception ex)
+                {
+                    ModLog.Error($"Collector: marking {enemy.EnemyType} failed: {ex}");
+                }
+            }
+            else ModLog.Info("Collector: the dive struck, but its target was gone or dead.");
             _dive = null;
         }
         else if (brain.State != BirdState.Diving) _dive = null;

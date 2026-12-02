@@ -189,7 +189,7 @@ public static class TaskmasterRules
 
     /// <summary>... and this much more move speed (%), shown as a gold circle this wide under the wizard.</summary>
     public const float FrenzyMovePercent = 25f;
-    public const float FrenzyAuraRadius = 1.6f;
+    public const float FrenzyAuraRadius = 2.4f; // r22: 1.6 vanished under the wizard's own spell effects
 
     // old "everyone's enemy" bite rules, kept for reference and tests
 
