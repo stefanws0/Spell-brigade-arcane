@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- Enchantments screen: on smaller or narrower screens the seventh column no longer runs under the details text. The grid shrinks just enough to fit, and refits when the window size changes.
+- Crab goalkeepers: the kick now lands when the crab reaches the core (it used to fly off before the crab got there). The crabs scuttle out in little hops, crouch and lunge into the kick, scuttle back, and shuffle sideways while they wait. The gold kick burst is smaller and sits between crab and core.
+
 ## 0.7.0
 
 - Collector Mastery, Magpie: the bird also fetches health potions, and every 12 s it dives onto the nearest elite or boss within 25 m and marks it for 5 s (a gold circle). Every hit you land on a marked enemy is a critical hit.

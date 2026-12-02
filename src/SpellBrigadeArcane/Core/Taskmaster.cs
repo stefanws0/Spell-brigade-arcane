@@ -107,6 +107,40 @@ public static class TaskmasterRules
     /// <summary>A kick's force as a multiple of the core's own push force (the game's player push).</summary>
     public const float KickForceFactor = 2.5f;
 
+    /// <summary>How far behind the core (seen from the zone) the crab stands to kick it.</summary>
+    public const float KickStandOff = 1.4f;
+
+    /// <summary>
+    /// A goalkeeper's pose at <paramref name="t"/> (0..1 of its trip; outside it: idle). Out: a quick scuttle in two
+    /// low hops. Kick: crouch, then lunge with a pitch forward (the kick lands as this phase starts). Back: a slower
+    /// scuttle home.
+    /// </summary>
+    public static GuardPose GuardPose(float t)
+    {
+        const float outEnd = 0.3f, kickEnd = 0.45f;
+        if (t < 0f || t >= 1f) return new GuardPose(GuardPhase.Idle, 0f, 0.03f, 0f, 0f, (1f, 1f));
+        if (t < outEnd)
+        {
+            var k = t / outEnd;
+            var eased = k * k * (3f - 2f * k);
+            var hop = MathF.Abs(MathF.Sin(k * MathF.PI * 2f)) * 0.35f;
+            return new GuardPose(GuardPhase.Out, eased, hop, 0f, -8f, (1f, 1f));
+        }
+
+        if (t < kickEnd)
+        {
+            var k = (t - outEnd) / (kickEnd - outEnd);
+            var lunge = MathF.Sin(k * MathF.PI) * 0.6f;
+            var squash = 1f - MathF.Sin(k * MathF.PI) * 0.18f;
+            return new GuardPose(GuardPhase.Kick, 0f, 0.05f, lunge, 18f * MathF.Sin(k * MathF.PI), (1f / MathF.Sqrt(squash), squash));
+        }
+
+        var b = (t - kickEnd) / (1f - kickEnd);
+        var back = b * b * (3f - 2f * b);
+        var step = MathF.Abs(MathF.Sin(b * MathF.PI * 3f)) * 0.12f;
+        return new GuardPose(GuardPhase.Back, back, step, 0f, 0f, (1f, 1f));
+    }
+
 
     // --- Capture: circle pulse --------------------------------------------------------------------------------------
 
@@ -384,3 +418,15 @@ public sealed class TaskSwitches
 
     public void Clear() => _forced.Clear();
 }
+
+/// <summary>What a crab goalkeeper is doing.</summary>
+public enum GuardPhase
+{
+    Idle,
+    Out,
+    Kick,
+    Back,
+}
+
+/// <summary>A goalkeeper's pose: phase, travel along it (0..1), lift off the ground, lunge forward, pitch (degrees) and squash (X/Z, Y).</summary>
+public readonly record struct GuardPose(GuardPhase Phase, float Travel, float Lift, float Lunge, float Pitch, (float X, float Y) Squash);
