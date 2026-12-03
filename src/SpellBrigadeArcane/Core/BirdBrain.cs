@@ -216,7 +216,8 @@ public sealed class BirdBrain
             case BirdState.Diving:
                 _chaseTime += dt;
                 var aim = DiveTarget + new Vector3(0f, GrabHeight + 0.6f, 0f);
-                FlyTo(aim, DiveSpeed, dt, Speed);
+                // r32: no speed floor near the target; with one the bird circled an elite 8 m out at speed until it gave up
+                FlyTo(aim, DiveSpeed, dt, Flat(Position - aim).Length() > ApproachDistance * 2f ? Speed : MinSpeed);
                 if (Vector3.Distance(Position, aim) <= StrikeRange || (Flat(Position - aim).Length() <= StrikeRange && Position.Y - aim.Y <= MinClearance + StrikeRange))
                 {
                     struck = true;
@@ -329,8 +330,9 @@ public sealed class BirdBrain
         var direction = delta / distance;
         var aligned = System.Math.Clamp(Vector3.Dot(Heading, direction), -1f, 1f);
         var near = System.Math.Clamp(distance / ApproachDistance, 0f, 1f);
-        if (aligned < 0.7f) slowest = MinSpeed; // it overshot: brake and turn tight instead of circling
-        var speed = slowest + (cruise - slowest) * near * (0.35f + 0.65f * (aligned + 1f) / 2f);
+        // it overshot: brake and turn tight instead of circling (r32: a hard brake; easing down from cruise still let a
+        // diving bird hold a stable 6 m orbit around its target at ~12 m/s)
+        var speed = aligned < 0.7f ? MinSpeed : slowest + (cruise - slowest) * near * (0.35f + 0.65f * (aligned + 1f) / 2f);
         Steer(direction, speed, dt);
     }
 

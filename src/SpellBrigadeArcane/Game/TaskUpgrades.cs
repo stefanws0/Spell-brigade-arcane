@@ -45,6 +45,28 @@ internal static class TaskUpgrades
     {
         End();
         _lastTick = now;
+        _begunAt = now;
+    }
+
+    private static float _begunAt;
+
+    /// <summary>Self-test: kick without the start grace and without a player next to the core.</summary>
+    public static bool KickAnywhere;
+
+    /// <summary>A living wizard within <paramref name="reach"/> of a spot (any player, for co-op).</summary>
+    private static bool PlayerNear(Vector3 at, float reach)
+    {
+        var players = PlayerAccess.Identities();
+        if (players == null) return false;
+        for (var i = 0; i < players.Count; i++)
+        {
+            var body = players[i] == null ? null : players[i].currentGameplayPlayer;
+            if (body == null) continue;
+            var p = body.transform.position;
+            if (TaskmasterRules.Distance(p.x, p.z, at.x, at.z) <= reach) return true;
+        }
+
+        return false;
     }
 
     public static string Summary() => FormattableString.Invariant(
@@ -53,6 +75,7 @@ internal static class TaskUpgrades
     public static void End()
     {
         Cool.Clear();
+        KickAnywhere = false;
         Done.Clear();
         LastTimer.Clear();
         BaseFollow.Clear();
@@ -254,6 +277,8 @@ internal static class TaskUpgrades
             var c = core.transform.position;
             var fromCenter = TaskmasterRules.Distance(c.x, c.z, zone.x, zone.z);
             if (fromCenter > zoneRadius + TaskmasterRules.GuardReach) continue; // not near the goal yet
+            // 12-03: give the player time to find the objective, and only help with cores a player is working on
+            if (!KickAnywhere && (now - _begunAt < TaskmasterRules.PushGraceSeconds || !PlayerNear(c, TaskmasterRules.KickPlayerNear))) continue;
             var guard = NearestGuard(c, now);
             if (guard == null || !Cool.TryUse(id, now, TaskmasterRules.KickCooldown)) continue;
             var (dx, dz) = TaskmasterRules.Direction(c.x, c.z, zone.x, zone.z);
@@ -1067,6 +1092,26 @@ internal static class TaskUpgrades
     }
 
     /// <summary>Every frame: keep the stone rings on the frozen enemies, and let them go when their time is up.</summary>
+    /// <summary>Thawed enemies whose animators had to be restarted by hand (self-test and log).</summary>
+    public static int AnimatorsRestarted;
+
+    /// <summary>Gets a thawed enemy's animation going again (the game's speed handlers, then any animator left at a standstill).</summary>
+    internal static void Thaw(Transform body)
+    {
+        foreach (var handler in body.GetComponentsInChildren<AnimationSpeedHandler>(true))
+            if (handler != null) handler.UpdateAnimationSpeed();
+        foreach (var vertex in body.GetComponentsInChildren<VertexAnimationSpeedHandler>(true))
+            if (vertex != null) vertex.UpdateAnimationSpeed();
+        foreach (var animator in body.GetComponentsInChildren<Animator>(true))
+        {
+            if (animator == null || !animator.gameObject.activeInHierarchy) continue;
+            if (animator.enabled && animator.speed > 0.001f) continue;
+            animator.enabled = true;
+            if (animator.speed <= 0.001f) animator.speed = 1f;
+            if (++AnimatorsRestarted <= 5) ModLog.Info($"Taskmaster: restarted a thawed {body.name}'s animator {animator.name}.");
+        }
+    }
+
     /// <summary>Right after a hit kills a stoned enemy (from the damage hook): its skin comes off before its death effect plays.</summary>
     public static void ReleaseDeadStone() => UpdateStone(0f, deadOnly: true);
 
@@ -1092,14 +1137,6 @@ internal static class TaskUpgrades
         foreach (var key in done)
         {
             var held = Stone[key];
-            try
-            {
-                if (held.Freeze != null && !held.Freeze.WasCollected) held.Freeze.RemoveFreezeStack(StoneSource);
-            }
-            catch
-            {
-                // enemy already gone
-            }
 
             foreach (var (r, original) in held.Swapped)
             {
@@ -1125,6 +1162,28 @@ internal static class TaskUpgrades
                 }
             }
 
+            // r32: the freeze comes off AFTER the original property blocks are back: the blocks were saved while frozen, so
+            // putting them back last froze the vertex animation's frame rate at 0 again (thawed enemies glided)
+            try
+            {
+                if (held.Freeze != null && !held.Freeze.WasCollected) held.Freeze.RemoveFreezeStack(StoneSource);
+            }
+            catch
+            {
+                // enemy already gone
+            }
+
+            try
+            {
+                // 12-03: thawed enemies slid around without animating; once nothing else freezes them, ask the game's own
+                // animation speed handlers to recompute and make sure their animators run
+                if (held.Body != null && !held.Body.WasCollected && held.Freeze != null && !held.Freeze.WasCollected && !held.Freeze.IsFrozen)
+                    Thaw(held.Body);
+            }
+            catch (Exception ex)
+            {
+                ModLog.WarnOnce("tm-thaw", $"Taskmaster: restarting a thawed enemy's animation failed ({ex.GetType().Name}: {ex.Message}).");
+            }
             if (held.Ring != null) Object.Destroy(held.Ring.gameObject);
             Stone.Remove(key);
         }

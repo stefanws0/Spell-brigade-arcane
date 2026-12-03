@@ -217,6 +217,33 @@ public class SeventhTierTests
         Assert.Equal(BirdState.Idle, brain.State);
     }
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(37)]
+    [InlineData(71)]
+    [InlineData(113)]
+    [InlineData(160)]
+    [InlineData(211)]
+    public void Bird_DivesFromHighAndFast_DoesNotCircleTheTarget(int loiterTicks)
+    {
+        // r32: the bird ended a dive 8 m from an elite, circling it at speed
+        var owner = new System.Numerics.Vector3(30f, 0f, -3f);
+        var brain = new BirdBrain(owner + new System.Numerics.Vector3(0f, 5f, 0f)) { Ground = (_, _) => 0f };
+        for (var i = 0; i < loiterTicks; i++) brain.Tick(1f / 60f, owner, System.Array.Empty<OrbSpot>());
+        var target = new System.Numerics.Vector3(22f, 0.05f, -3f);
+        Assert.True(brain.Dive(target));
+        var struck = false;
+        var trace = new System.Text.StringBuilder();
+        var ticks = 0;
+        for (; ticks < 600 && !struck && brain.State == BirdState.Diving; ticks++)
+        {
+            struck = brain.Tick(1f / 60f, owner, System.Array.Empty<OrbSpot>()).Struck;
+            if (ticks % 15 == 0) trace.Append($" {brain.Position.X:0.0},{brain.Position.Y:0.0},{brain.Position.Z:0.0}@{brain.Airspeed:0}");
+        }
+
+        Assert.True(struck, $"bird ended at {brain.Position}, {brain.State} after {ticks} ticks:{trace}");
+    }
+
     [Fact]
     public void Bird_DoesNotDiveWhileCarrying()
     {

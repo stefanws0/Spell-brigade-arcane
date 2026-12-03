@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.5
+- The Collector's dive brakes and turns in when it overshoots, instead of circling a tough enemy until it gives up.
+- Crab goalkeeper kicks are back to their tested strength.
+- Golden frenzy (Taskmaster, Hunt): the gold circle under the wizard now turns and breathes, and gold ripples run out from under the wizard while it lasts.
+- Golden frenzy buff icon with a timer above the health bar. With Trinkets 0.1.39 or newer it sits in the Trinkets buff row; without Trinkets, Arcane draws the same kind of icon itself.
+- Petrified (Taskmaster): enemies coming out of stone animate again (they used to slide around frozen in their pose).
+
+## 0.7.4
+
+- Crab goalkeepers (Taskmaster, Push) are calmer: they wait 15 s after the objective starts, only kick a core while a player is near it (within 12 m), only from 4.5 m outside the zone (was 7), move slower (2.4 s per trip, was 1.6) and wait 3 s between kicks of the same core (was 1.2). The kick is a bit softer to match the shorter reach.
+
 ## 0.7.3
 
 - Changelog wording cleaned up. No code changes.

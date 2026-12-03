@@ -624,6 +624,7 @@ internal static class TaskmasterSelfTest
         core.transform.position = spot;
         var before = radius + 4f;
         var kicks = TaskUpgrades.Kicks;
+        TaskUpgrades.KickAnywhere = true; // the step runs before the start grace and away from the wizard
         CloseUp(spot, 9f); // r18: the zone-wide shot made the kick burst a speck
         yield return 0.25f;
         Capture("push-runup"); // 0.7.1: the crab should be on its way, the core still where it was
@@ -637,6 +638,7 @@ internal static class TaskmasterSelfTest
         Check(TaskUpgrades.Kicks > kicks, $"a goalkeeper kicked the core ({TaskUpgrades.Kicks} kicks)");
         Check(core.isInZone || after < radius, F($"the core ended up in the zone ({before:0.#} -> {after:0.#} from the centre, zone radius {radius:0.#})"));
         Capture("push-scored");
+        TaskUpgrades.KickAnywhere = false;
     }
 
     /// <summary>A Push objective with Taskmaster fully off, ended the same way: does the game's own Push end log an error too?</summary>
@@ -735,9 +737,25 @@ internal static class TaskmasterSelfTest
         Check(Math.Abs(fireOn - fire) > 0.001f, F($"frenzy changed {spell}'s fire rate ({fire:0.###} -> {fireOn:0.###}, character bonus {PlayerAccess.CharacterValue(stats!, StatType.FireRate):0.##})"));
         Check(moveOn > move + 0.001f, F($"frenzy raised move speed ({move:0.##} -> {moveOn:0.##})"));
         Check(Math.Abs(Frenzy.EndsAt - Time.time - TaskmasterRules.FrenzySeconds) < 1.5f, F($"the frenzy lasts {TaskmasterRules.FrenzySeconds:0} s (ends in {Frenzy.EndsAt - Time.time:0.#} s)"));
-        yield return 2f;
+        // 12-03: the circle turns and breathes with gold ripples, and a buff icon with a timer sits above the health bar
+        var ripples = Frenzy.Ripples;
+        if (body != null) CloseUpFollow(body.transform, 7f);
+        for (var f = 1; f <= 4; f++)
+        {
+            yield return 0.25f;
+            Capture($"hunt-frenzy-ground-{f}");
+        }
+
+        Check(Frenzy.Ripples > ripples, F($"gold ripples run out from under the wizard ({Frenzy.Ripples - ripples} in 1 s)"));
+        Check(FrenzyBuffIcon.ShownBy != "none", $"the frenzy buff icon is up ({FrenzyBuffIcon.ShownBy})");
+        CloseUpOff();
+        yield return 0.5f;
+        Capture("hunt-frenzy-buff-icon");
+        yield return 1f;
         Capture("hunt-frenzy-run");
         Frenzy.Stop();
+        yield return 0.1f;
+        Check(FrenzyBuffIcon.ShownBy == "none", "the buff icon goes when the frenzy ends");
         yield return 0.2f;
         var fireOff = PlayerAccess.SpellValue(stats!, spell, StatType.FireRate);
         var moveOff = PlayerAccess.CharacterValue(stats!, StatType.MovementSpeed);
@@ -772,15 +790,47 @@ internal static class TaskmasterSelfTest
         Check(TaskUpgrades.Waves > waves, $"smashing a statue sent a stone wave ({TaskUpgrades.Waves})");
         Check(TaskUpgrades.StoneNow > 0, $"enemies near it turned to stone ({TaskUpgrades.StoneNow} now, {TaskUpgrades.Stoned} total)");
         var frozen = 0;
+        var stoned = new System.Collections.Generic.List<Enemy>();
         foreach (var c in crabs)
         {
             var f = c == null ? null : c.GetComponentInChildren<FreezeStateHandler>();
-            if (f != null && f.IsFrozen) frozen++;
+            if (f != null && f.IsFrozen) { frozen++; stoned.Add(c!); }
         }
 
         Check(frozen > 0, $"the game sees them as frozen ({frozen} of {crabs.Count})");
         yield return TaskmasterRules.StoneSeconds + 0.5f;
         Check(TaskUpgrades.StoneNow == 0, $"they thaw after {TaskmasterRules.StoneSeconds:0} s ({TaskUpgrades.StoneNow} still stone)");
+        // 12-03: thawed enemies glided around without animating
+        yield return 0.3f;
+        // r32: the crabs animate by vertex animation (VertexAnimationSpeedHandler), a frame rate in their renderers' blocks
+        int animated = 0, still = 0;
+        var block = new MaterialPropertyBlock();
+        // r33: only the crabs the wave stoned; one the wave missed can stand still on its own
+        foreach (var c in stoned)
+        {
+            if (c == null || c.WasCollected) continue;
+            foreach (var v in c.GetComponentsInChildren<VertexAnimationSpeedHandler>(false))
+            {
+                if (v == null || v.animatedRenderers == null) continue;
+                for (var i = 0; i < v.animatedRenderers.Count; i++)
+                {
+                    var r = v.animatedRenderers[i];
+                    if (r == null) continue;
+                    r.GetPropertyBlock(block);
+                    if (block.GetFloat(VertexAnimationSpeedHandler.FramerateProperty) > 0.001f) animated++;
+                    else still++;
+                }
+            }
+
+            foreach (var a in c.GetComponentsInChildren<Animator>(false))
+                if (a != null) { if (a.enabled && a.speed > 0.001f) animated++; else still++; }
+        }
+
+        Mark(F($"after the thaw: {animated} animated renderer(s)/animator(s), {still} at a standstill"));
+        Check(still == 0 && animated > 0, F($"thawed enemies animate again ({animated} running, {still} stopped)"));
+        if (crabs.Count > 0 && crabs[0] != null) CloseUp(crabs[0].transform.position, 6f);
+        yield return 0.5f;
+        Capture("petrified-thawed-walking");
         var (before, after) = TaskUpgrades.LastTimer2;
         Check(after > before * 1.2f, F($"+25% gives more time ({before:0} -> {after:0} s)"));
 
