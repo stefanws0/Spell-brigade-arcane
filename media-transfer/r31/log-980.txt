@@ -1,0 +1,232 @@
+Source: Documents/SpellBrigadeRefs/selftest/selftest_20261203_021445 (Kit 0.3.30, mods in scope: TestKit,Taskmaster, runs left after this: 0)
+Arcane DLL in TEST: 4eb9978 build, md5 abc97c8a9ad5c83419b092f508f03fab (installed 02:14:31)
+
+=== report.md summary ===
+## Summary: ALL OK, 100 checks passed, 40 screenshots
+
+=== 'dive ended without a strike' lines (LogOutput.log, whole run): 0 ===
+
+=== NullReferenceException lines in LogOutput.log: 2 ===
+--- line 1474, 4 lines before ---
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeTestKit] SELFTEST OK 935 Taskmaster/Push: crab kickers (10,4 s)
+[Info   :SpellBrigadeTestKit] SELFTEST STEP 940 Taskmaster/Push without Taskmaster (error check)
+[Info   :SpellBrigadeTestKit] ClearEnemies: 625 game spawn(s) removed during the hold
+[Error  :     Unity] NullReferenceException: Object reference not set to an instance of an object.
+--- line 1516, 4 lines before ---
+[Info   :SpellBrigadeHealthBars] Enemy type 1001: max health 101,6 -> no bar.
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeTestKit] SELFTEST OK 940 Taskmaster/Push without Taskmaster (error check) (13,0 s)
+[Info   :SpellBrigadeTestKit] SELFTEST STEP 945 Taskmaster/Collect: treasure sniffer
+[Error  :     Unity] NullReferenceException: Object reference not set to an instance of an object.
+
+=== NRE stacks from the Unity Player.log of this run (copied right after the game exited) ===
+870:NullReferenceException: Object reference not set to an instance of an object.
+871-  at PushObjectiveManager.HideSpawnedPushables (System.Boolean isSuccessful) [0x00000] in <00000000000000000000000000000000>:0 
+872-  at PushObjectiveManager+<EndObjectiveSequence>d__72.MoveNext () [0x00000] in <00000000000000000000000000000000>:0 
+873-  at UnityEngine.SetupCoroutine.InvokeMoveNext (System.Collections.IEnumerator enumerator, System.IntPtr returnValueAddress) [0x00000] in <00000000000000000000000000000000>:0 
+874-
+875-InvalidOperationException: No available candidates found around position in the grid.
+--
+1049:NullReferenceException: Object reference not set to an instance of an object.
+1050-  at PushObjectiveManager.HideSpawnedPushables (System.Boolean isSuccessful) [0x00000] in <00000000000000000000000000000000>:0 
+1051-  at PushObjectiveManager+<EndObjectiveSequence>d__72.MoveNext () [0x00000] in <00000000000000000000000000000000>:0 
+1052-  at UnityEngine.SetupCoroutine.InvokeMoveNext (System.Collections.IEnumerator enumerator, System.IntPtr returnValueAddress) [0x00000] in <00000000000000000000000000000000>:0 
+1053-
+1054-Failed to create agent because it is not close enough to the NavMesh
+--
+2320:NullReferenceException: Object reference not set to an instance of an object.
+2321:  at UnityEngine.Bindings.ThrowHelper.ThrowNullReferenceException (System.Object obj) [0x00000] in <00000000000000000000000000000000>:0 
+2322-  at UnityEngine.Component.get_gameObject () [0x00000] in <00000000000000000000000000000000>:0 
+2323-  at ScreenPointerManager.StopPointing (UnityEngine.Transform target) [0x00000] in <00000000000000000000000000000000>:0 
+2324-  at EnemyScreenPointerHandler.OnDestroy () [0x00000] in <00000000000000000000000000000000>:0 
+2325-
+2326-[Physics::Module] Cleanup current backned.
+
+=================== STEP 980 ===================
+--- report.md lines 262-297 ---
+### 980 TestKit/clear enemies + close-up
+- `3:36` **TestKit** ClearEnemies: removed 0, kept 0 boss/objective enemies, 0 failed; game spawns held until the step ends
+- `3:37` PASS [TestKit] ClearEnemies removed 0 of 0 enemies
+- `3:37` PASS [TestKit] enemies left after clearing: 0
+- `3:39` PASS [TestKit] no new game spawns while held (0 enemies)
+- `3:39` screenshot `33_TestKit_cleared.png`
+- `3:40` PASS [TestKit] own spawn still works while held (1)
+- `3:40` PASS [TestKit] close-up camera switched on
+- `3:41` PASS [TestKit] camera is 8,0 m from the enemy (wanted 8)
+- `3:41` screenshot `34_TestKit_close-up-one-enemy.png`
+- `3:43` PASS [TestKit] camera back with the game (17,6 m from the player, was 17,6)
+- `3:43` **OK** (7,0 s)
+
+### 980 Taskmaster/Collector Mastery: magpie and dive
+- `3:43` **TestKit** ClearEnemies: removed 1, kept 0 boss/objective enemies, 0 failed; game spawns held until the step ends
+- `3:43` PASS [Taskmaster] the Collector bird is out (Collector level owned or forced)
+- `3:43` PASS [Taskmaster] wizard found
+- `3:43` PASS [Taskmaster] health potion prefab found
+- `3:43` **Taskmaster** potion spawned at (80.58, 0.00, -16.52): health pickups 2 -> 3, bird Fetching, carrying 0
+- `3:44` screenshot `35_Taskmaster_collector-potion-approach.png`
+- `3:44` screenshot `36_Taskmaster_collector-potion.png`
+- `3:45` screenshot `37_Taskmaster_collector-potion-carry.png`
+- `3:45` PASS [Taskmaster] the bird picked up the far potion (1)
+- `3:46` PASS [Taskmaster] the bird brought the potion to the wizard (1)
+- `3:46` **Taskmaster** spawned 1 EliteBuffer
+- `3:46` PASS [Taskmaster] an elite to dive at
+- `3:46` PASS [Taskmaster] the elite has health
+- `3:46` PASS [Taskmaster] the bird dives at the elite
+- `3:47` screenshot `38_Taskmaster_collector-dive.png`
+- `3:47` screenshot `39_Taskmaster_collector-mark.png`
+- `3:47` PASS [Taskmaster] the dive marked the elite (gold circle)
+- `3:47` PASS [Taskmaster] a hit on the marked elite became a crit (10 -> 16.5 health)
+- `3:52` PASS [Taskmaster] the mark wears off after 5 s
+- `3:52` PASS [Taskmaster] after the mark, hits are normal again
+- `3:52` **OK** (9,8 s)
+
+
+--- LogOutput.log lines 1903-2021, every line ---
+[Info   :SpellBrigadeTestKit] SELFTEST STEP 980 TestKit/clear enemies + close-up
+[Info   :SpellBrigadeTestKit] ClearEnemies: removed 0, kept 0 boss/objective enemies, 0 failed; game spawns held until the step ends
+[Info   :SpellBrigadeTestKit] SELFTEST MARK [TestKit] ClearEnemies: removed 0, kept 0 boss/objective enemies, 0 failed; game spawns held until the step ends
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Warning:     Unity] Failed to create agent because it is not close enough to the NavMesh
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [TestKit] ClearEnemies removed 0 of 0 enemies
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [TestKit] enemies left after clearing: 0
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Warning:     Unity] Failed to create agent because it is not close enough to the NavMesh
+[Warning:     Unity] Failed to create agent because it is not close enough to the NavMesh
+[Warning:     Unity] Failed to create agent because it is not close enough to the NavMesh
+[Warning:     Unity] Failed to create agent because it is not close enough to the NavMesh
+[Warning:     Unity] Failed to create agent because it is not close enough to the NavMesh
+[Warning:     Unity] Failed to create agent because it is not close enough to the NavMesh
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [TestKit] no new game spawns while held (0 enemies)
+[Warning:     Unity] Failed to create agent because it is not close enough to the NavMesh
+[Info   :SpellBrigadeTestKit] Horde: spawned 1 (1x Enemy_Crabling), 1 horde enemies alive, health x1.
+[Info   :SpellBrigadeTestKit] Self-test: saved 33_TestKit_cleared.png
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Warning:     Unity] Failed to create agent because it is not close enough to the NavMesh
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [TestKit] own spawn still works while held (1)
+[Info   :SpellBrigadeTestKit] CloseUp: camera 'Brain' parts: UniversalAdditionalCameraData, CinemachineBrain; switched off 1
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [TestKit] close-up camera switched on
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [TestKit] camera is 8,0 m from the enemy (wanted 8)
+[Info   :SpellBrigadeTestKit] Self-test: saved 34_TestKit_close-up-one-enemy.png
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeTestKit] CloseUp: camera given back to the game
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [TestKit] camera back with the game (17,6 m from the player, was 17,6)
+[Info   :SpellBrigadeTestKit] SELFTEST OK 980 TestKit/clear enemies + close-up (7,0 s)
+[Info   :SpellBrigadeTestKit] SELFTEST STEP 980 Taskmaster/Collector Mastery: magpie and dive
+[Info   :SpellBrigadeTestKit] ClearEnemies: removed 1, kept 0 boss/objective enemies, 0 failed; game spawns held until the step ends
+[Info   :SpellBrigadeTestKit] SELFTEST MARK [TestKit] ClearEnemies: removed 1, kept 0 boss/objective enemies, 0 failed; game spawns held until the step ends
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [Taskmaster] the Collector bird is out (Collector level owned or forced)
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [Taskmaster] wizard found
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [Taskmaster] health potion prefab found
+[Info   :   Minimap] Health 'HealthPickUp(Clone)' found: on screen.
+[Info   :SpellBrigadeTestKit] SELFTEST MARK [Taskmaster] potion spawned at (80.58, 0.00, -16.52): health pickups 2 -> 3, bird Fetching, carrying 0
+[Info   :SpellBrigadeTestKit] CloseUp: camera 'Brain' parts: UniversalAdditionalCameraData, CinemachineBrain; switched off 1
+[Warning:     Unity] Failed to create agent because it is not close enough to the NavMesh
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeTestKit] Self-test: saved 35_Taskmaster_collector-potion-approach.png
+[Info   :SpellBrigadeTestKit] Self-test: saved 36_Taskmaster_collector-potion.png
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [Taskmaster] the bird picked up the far potion (1)
+[Info   :SpellBrigadeTestKit] Self-test: saved 37_Taskmaster_collector-potion-carry.png
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [Taskmaster] the bird brought the potion to the wizard (1)
+[Info   :SpellBrigadeTestKit] SELFTEST MARK [Taskmaster] spawned 1 EliteBuffer
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [Taskmaster] an elite to dive at
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [Taskmaster] the elite has health
+[Info   :SpellBrigadeArcane] Collector: the bird dives at EliteBuffer.
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [Taskmaster] the bird dives at the elite
+[Info   :   Minimap] Enemy EliteBuffer: base health 3000, mini-boss.
+[Info   :   Minimap] Danger pointer at 'Enemy_BufferElite(Clone)' (59,-17): an enemy (MiniBoss, drawn as its mark); off screen Hide, on screen Hide; not showing (animator hidden, highlighted no, wasShown no).
+[Info   :SpellBrigadeHealthBars] Enemy type EliteBuffer: max health 6038,1 -> gets a bar.
+[Info   :SpellBrigadeHealthBars] Bar art: Player health bar 'Bar' size=1100x59
+  Background: active=True enabled=True size=1100x60 type=Sliced fill=Radial360/1 color=(1,1,1,1) sprite='ui_health_bar' 115x59 border=(34,0,34,0) material='Default UI Material'
+  Fill Area/Fill: active=True enabled=True size=1034x40 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_health_fill' 2x46 border=(0,0,0,0) material='Default UI Material'
+  Fill Area/Fill/L: active=True enabled=True size=22x40 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_health_fill_l' 26x46 border=(0,0,0,0) material='Default UI Material'
+  Fill Area/Fill/R: active=True enabled=True size=22x40 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_health_fill_r' 26x46 border=(0,0,0,0) material='Default UI Material'
+  Frenzy/FrenzyMarker: active=False enabled=True size=38x77 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_frenzy_bar' 38x77 border=(0,0,0,0) material='Default UI Material'
+  Frenzy/FrenzyMarker/Fill: active=True enabled=True size=13x54 type=Filled fill=Vertical/1 color=(1,0,98,0,35,1) sprite='ui_frenzy_fill' 13x54 border=(0,0,0,0) material='Default UI Material'
+  Frenzy/FrenzyMarker/Fill/Glow: active=True enabled=True size=23,3x70 type=Simple fill=Vertical/1 color=(1,1,0,83,0) sprite='ui_frenzy_fill_glow' 28x70 border=(0,0,0,0) material='Default UI Material'
+  HourglassMage_LastGrain/FrenzyMarker: active=True enabled=True size=38x77 type=Simple fill=Radial360/1 color=(0,75,0,55,1,1) sprite='ui_frenzy_bar' 38x77 border=(0,0,0,0) material='Default UI Material'
+  HourglassMage_LastGrain/FrenzyMarker/Fill: active=True enabled=True size=13x54 type=Filled fill=Vertical/1 color=(1,0,98,0,35,1) sprite='ui_frenzy_fill' 13x54 border=(0,0,0,0) material='Default UI Material'
+  HourglassMage_LastGrain/FrenzyMarker/Fill/Glow: active=True enabled=True size=23,3x70 type=Simple fill=Vertical/1 color=(1,0,98,0,0) sprite='ui_frenzy_fill_glow' 28x70 border=(0,0,0,0) material='Default UI Material'
+  HourglassMage_CheatDeath/FrenzyMarker: active=True enabled=True size=38x77 type=Simple fill=Radial360/1 color=(1,0,82,0,35,1) sprite='ui_frenzy_bar' 38x77 border=(0,0,0,0) material='Default UI Material'
+  HourglassMage_CheatDeath/FrenzyMarker/Fill: active=True enabled=True size=13x54 type=Filled fill=Vertical/1 color=(1,0,98,0,35,1) sprite='ui_frenzy_fill' 13x54 border=(0,0,0,0) material='Default UI Material'
+  HourglassMage_CheatDeath/FrenzyMarker/Fill/Glow: active=True enabled=True size=23,3x70 type=Simple fill=Vertical/1 color=(1,0,98,0,0) sprite='ui_frenzy_fill_glow' 28x70 border=(0,0,0,0) material='Default UI Material'
+[Info   :SpellBrigadeHealthBars] Bar art: Boss health panel 'DetailsWIthBossHP' size=1200x400
+  Bar/Background: active=True enabled=True size=976x42 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_hp_boss_background' 976x42 border=(0,0,0,0) material='Default UI Material'
+  Bar/FillDelayed: active=True enabled=True size=970x36 type=Filled fill=Horizontal/1 color=(1,0,56,0,1) sprite='ui_hp_boss_fill_staggered' 970x36 border=(0,0,0,0) material='Default UI Material'
+  Bar/Fill: active=True enabled=True size=970x36 type=Filled fill=Horizontal/1 color=(1,1,1,1) sprite='ui_hp_boss_fill' 970x36 border=(0,0,0,0) material='Default UI Material'
+  Bar/FillStaggered: active=True enabled=True size=970x36 type=Filled fill=Horizontal/1 color=(1,1,1,0) sprite='ui_hp_boss_fill_staggered' 970x36 border=(0,0,0,0) material='Default UI Material'
+  Bar/FillWhite: active=True enabled=True size=970x36 type=Filled fill=Horizontal/1 color=(1,1,1,0) sprite='ui_hp_boss_fill_white' 970x36 border=(0,0,0,0) material='Default UI Material'
+  Bar/Border: active=True enabled=True size=1114x148 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_hp_boss_border_squid' 1114x148 border=(0,0,0,0) material='Default UI Material'
+  Bar/BorderWhite: active=True enabled=True size=1114x148 type=Simple fill=Radial360/1 color=(1,1,1,0) sprite='ui_hp_boss_border_white_squid' 1114x148 border=(0,0,0,0) material='Default UI Material'
+  Bar/StaggerBar/Fill: active=True enabled=True size=901x13 type=Filled fill=Horizontal/0 color=(1,1,1,1) sprite='ui_hp_boss_staggered_fill' 901x13 border=(0,0,0,0) material='Default UI Material'
+  Bar/StaggerBar/FillWhite: active=True enabled=True size=901x13 type=Filled fill=Horizontal/0 color=(1,1,1,0) sprite='ui_hp_boss_staggered_fill_white' 901x13 border=(0,0,0,0) material='Default UI Material'
+  Death/Shard (1): active=True enabled=True size=331x64 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_hp_boss_shard_squid_1' 331x64 border=(0,0,0,0) material='Default UI Material'
+  Death/Shard (2): active=True enabled=True size=463x104 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_hp_boss_shard_squid_2' 463x104 border=(0,0,0,0) material='Default UI Material'
+  Death/Shard (3): active=True enabled=True size=313x111 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_hp_boss_shard_squid_3' 313x111 border=(0,0,0,0) material='Default UI Material'
+  Death/Shard (4): active=True enabled=True size=288x44 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_hp_boss_shard_squid_4' 288x44 border=(0,0,0,0) material='Default UI Material'
+  Death/Shard (5): active=True enabled=True size=316x59 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_hp_boss_shard_squid_5' 316x59 border=(0,0,0,0) material='Default UI Material'
+  Death/Shard (6): active=True enabled=True size=244x50 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_hp_boss_shard_squid_6' 244x50 border=(0,0,0,0) material='Default UI Material'
+  Death/Shard (7): active=True enabled=True size=162x56 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_hp_boss_shard_squid_7' 162x56 border=(0,0,0,0) material='Default UI Material'
+  Death/Slash: active=True enabled=True size=3266x235,8 type=Simple fill=Radial360/1 color=(1,1,1,1) sprite='ui_hp_boss_slash' 387x42 border=(0,0,0,0) material='Default UI Material'
+[Info   :SpellBrigadeHealthBars] Bars now use the game's own health bar look.
+[Warning:     Unity] Failed to create agent because it is not close enough to the NavMesh
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeArcane] Collector: the bird marked EliteBuffer for 5 s (every hit crits).
+[Info   :SpellBrigadeTestKit] Self-test: saved 38_Taskmaster_collector-dive.png
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [Taskmaster] the dive marked the elite (gold circle)
+[Info   :SpellBrigadeArcane] Collector: hit on a marked enemy made critical, 10 -> 15 (crit damage 0 -> x1.5).
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [Taskmaster] a hit on the marked elite became a crit (10 -> 16.5 health)
+[Info   :SpellBrigadeTestKit] Self-test: saved 39_Taskmaster_collector-mark.png
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeHourglassMage] Borrowed Time: a split bolt of client 0 dressed as a cog (None).
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Warning:     Unity] Failed to create agent because it is not close enough to the NavMesh
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeHourglassMage] Borrowed Time: Chain: cast 16 ends at depth 0 (no enemy left to bounce to).
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Error  :     Unity] InvalidOperationException: No available candidates found around position in the grid.
+[Info   :SpellBrigadeHourglassMage] Borrowed Time: cog hit sounds 0,4/s played of 0,5/s hits (limit 4/s, volume 0,5).
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [Taskmaster] the mark wears off after 5 s
+[Info   :SpellBrigadeTestKit] SELFTEST PASS [Taskmaster] after the mark, hits are normal again
+[Info   :SpellBrigadeTestKit] CloseUp: camera given back to the game
+[Info   :SpellBrigadeTestKit] SELFTEST OK 980 Taskmaster/Collector Mastery: magpie and dive (9,8 s)
+
+--- SpellBrigadeArcane.log: Collector / potion / BirdMark / dive lines (whole run) ---
+40:02:15:20.055 INFO  ArcaneShop: screen opened: 6 Mastery/Masteries, tier 6 unlocked=True, tier 7 unlocked=True (7/16), gold 45895, game levels bought 41, next prices: Volley 489, Reach 1569, Attunement 489, Alchemy 489, Collector 561, Taskmaster 561, Minionmancer 561, Gamble 1857
+44:02:15:24.550 INFO  HeapTrace (KB/s): shop=13.5 (slow 9x, worst 85.3 ms) bonuses=0.0 coop=12.4 (slow 1x, worst 5.3 ms) belt=0.4 longshot=7.5 collector=10.5 (slow 1x, worst 4.7 ms) gamble=6.8 taskmaster=12.8 (slow 1x, worst 4.7 ms) tier7=7.3 belthud=19.2 hotkeys=14.9 (in taskmaster) taskfx=4.1 (in taskmaster) frenzy=0.0 (in taskmaster) objective=0.0 (in collector) birdmark=0.3 (in collector) orbs=0.0 | total 0.11 MB/s
+49:02:15:44.046 INFO  MissionBonuses: using [Debug] TestLevels 'Collector=6,Gamble=6,Taskmaster=6' instead of the bought levels (test aid).
+50:02:15:44.050 INFO  MissionBonuses: levels Volley 0, Reach 0, Attunement 0, Alchemy 0, Collector 6, Taskmaster 6, Minionmancer 0, Gamble 6; 0 character bonus(es) to send, 0 per-spell bonus(es), Prism off, Potion Belt off, Long Shot off, Collector on (orb value +25%, 3 per trip), minion Damage +0% (Bloodthirst off), Gamble 5 (Loaded Dice on), Taskmaster objective progress +25% (Mastery on).
+52:02:15:44.159 STEP  CollectorBird: finding the wizard's ExperienceOrbAttractor
+53:02:15:44.166 INFO  CollectorBird: learned the Small orb's look (rank 1).
+55:02:15:45.193 STEP  CollectorBird: making the stage 3 bird
+57:02:15:45.230 INFO  CollectorBird: the Collector's stage 3 bird is out (your model).
+58:02:15:47.214 INFO  CollectorBird: first delivery, 1 orb(s) (orb value +25%).
+62:02:15:54.551 INFO  HeapTrace (KB/s): shop=0.1 bonuses=78.0 (slow 1x, worst 122.8 ms) coop=14.7 belt=0.3 longshot=16.3 collector=164.9 (slow 3x, worst 49.9 ms) gamble=118.5 (slow 3x, worst 53.8 ms) taskmaster=24.8 (slow 1x, worst 2.4 ms) tier7=14.9 belthud=29.3 hotkeys=18.5 (in taskmaster) taskfx=4.0 (in taskmaster) frenzy=0.0 (in taskmaster) objective=0.0 (in collector) birdmark=0.0 (in collector) orbs=5.5 | total 0.48 MB/s
+69:02:16:24.553 INFO  HeapTrace (KB/s): shop=0.0 bonuses=0.0 coop=12.0 belt=0.1 longshot=15.6 collector=354.5 (slow 2x, worst 3.1 ms) gamble=68.1 (slow 2x, worst 3.2 ms) taskmaster=45.6 (slow 3x, worst 14.4 ms) tier7=15.7 belthud=28.5 hotkeys=15.6 (in taskmaster) taskfx=3.9 (in taskmaster) frenzy=0.0 (in taskmaster) objective=14.8 (in collector) birdmark=0.0 (in collector) orbs=24.1 | total 0.58 MB/s
+84:02:16:54.554 INFO  HeapTrace (KB/s): shop=0.1 bonuses=0.0 coop=13.1 belt=0.3 longshot=22.1 collector=376.1 (slow 1x, worst 3.1 ms) gamble=49.3 taskmaster=66.3 (slow 6x, worst 12.4 ms) tier7=21.7 belthud=36.9 hotkeys=25.6 (in taskmaster) taskfx=5.2 (in taskmaster) frenzy=0.0 (in taskmaster) objective=18.4 (in collector) birdmark=0.0 (in collector) orbs=37.5 | total 0.66 MB/s
+89:02:17:24.556 INFO  HeapTrace (KB/s): shop=0.1 bonuses=0.1 coop=9.2 belt=0.1 longshot=16.1 collector=237.6 (slow 1x, worst 3.6 ms) gamble=28.9 taskmaster=141.3 (slow 1x, worst 3.1 ms) tier7=14.8 belthud=20.5 hotkeys=12.4 (in taskmaster) taskfx=3.6 (in taskmaster) frenzy=0.0 (in taskmaster) objective=113.6 (in collector) birdmark=0.0 (in collector) orbs=17.2 | total 0.60 MB/s
+116:02:17:54.555 INFO  HeapTrace (KB/s): shop=0.0 bonuses=0.0 coop=7.5 belt=0.0 longshot=9.3 collector=189.6 gamble=22.1 taskmaster=59.3 (slow 5x, worst 9.8 ms) tier7=10.8 (slow 1x, worst 14.7 ms) belthud=18.1 hotkeys=9.5 (slow 1x, worst 3.1 ms) (in taskmaster) taskfx=2.8 (in taskmaster) frenzy=6.5 (in taskmaster) objective=32.5 (in collector) birdmark=0.0 (in collector) orbs=18.0 | total 0.38 MB/s
+138:02:18:24.556 INFO  HeapTrace (KB/s): shop=0.0 bonuses=0.0 coop=16.0 belt=0.7 longshot=21.3 collector=372.1 (slow 3x, worst 3.7 ms) gamble=45.1 taskmaster=131.6 (slow 4x, worst 6.2 ms) tier7=21.2 belthud=34.9 (slow 1x, worst 3.1 ms) hotkeys=19.6 (in taskmaster) taskfx=21.3 (in taskmaster) frenzy=0.0 (in taskmaster) objective=76.7 (in collector) birdmark=0.0 (in collector) orbs=57.6 | total 0.80 MB/s
+140:02:18:40.926 INFO  Collector: the bird dives at EliteBuffer.
+141:02:18:41.768 INFO  Collector: the bird marked EliteBuffer for 5 s (every hit crits).
+142:02:18:42.022 INFO  Collector: hit on a marked enemy made critical, 10 -> 15 (crit damage 0 -> x1.5).
+
+=== HeapTrace totals ===
+total 0.11 MB/s total 0.48 MB/s total 0.58 MB/s total 0.66 MB/s total 0.60 MB/s total 0.38 MB/s total 0.80 MB/s 
+=== PerfProbe summary-20261203-021501.txt ===
+Game heap filled at 8.03 MB/s; 2.38 MB/s of that (30%) inside the mods' timed code. (counter ok, heap size ok)
+SpellBrigadeArcane                        0.0780           0.0000        4.33%             0.97            532.3             12.1        2.27              0     144.22 (ArcaneRunner.Update)
+  SpellBrigadeArcane           update ArcaneRunner.Update                                             0.0776 ms/frame       1.0 calls/frame  longest  144.22 ms      0.88 KB/frame  game heap    532.3 KB/s  slow   12.1/min
+  SpellBrigadeArcane           update ArcaneRunner.LateUpdate                                         0.0003 ms/frame       1.0 calls/frame  longest    1.83 ms      0.09 KB/frame  game heap      0.0 KB/s  slow    0.0/min
