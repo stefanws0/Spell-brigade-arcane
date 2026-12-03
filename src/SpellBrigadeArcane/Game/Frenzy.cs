@@ -47,6 +47,9 @@ internal static class Frenzy
             if (copy != null) _aura = GameVfx.Show(copy, (at ?? Vector3.zero) + Vector3.up * 0.05f, TaskmasterRules.FrenzyAuraRadius, 0f, true);
         }
 
+        _auraScale = _aura != null ? _aura.transform.localScale : Vector3.one;
+        _nextRipple = Time.time + 0.2f;
+        FrenzyBuffIcon.Show(_until - now, TaskFx.Gold);
         ModLog.Info(FormattableString.Invariant($"Taskmaster: golden frenzy for {TaskmasterRules.FrenzySeconds:0} s (+{TaskmasterRules.FrenzyFireRatePercent:0}% fire rate, +{TaskmasterRules.FrenzyMovePercent:0}% move speed; {Applied.Count} modifier(s))."));
     }
 
@@ -61,22 +64,38 @@ internal static class Frenzy
             return;
         }
 
+        var left = _until - now;
+        FrenzyBuffIcon.Tick(left);
+        var at = Taskmaster.PlayerPosition();
         if (_aura != null)
         {
-            var at = Taskmaster.PlayerPosition();
+            // 12-03: the circle now turns and breathes, and gold ripples run out from under the wizard
             if (at != null) _aura.transform.position = at.Value + Vector3.up * 0.05f;
+            _aura.transform.rotation = Quaternion.Euler(0f, now * TaskmasterRules.FrenzySpinDegrees % 360f, 0f);
+            _aura.transform.localScale = _auraScale * (1f + TaskmasterRules.FrenzyBreath * Mathf.Sin(now * Mathf.PI * 2f * TaskmasterRules.FrenzyBreathHz));
             // the last 2 s it blinks, so the end doesn't come out of nowhere
-            var left = _until - now;
             _aura.SetActive(left > 2f || Mathf.Repeat(left * 4f, 1f) > 0.35f);
-            // r22: the ground circle alone didn't read while running; a small gold sparkle every 1.2 s rides along
-            // r23: the sparkle burst rendered as a flat yellow blob over the wizard; dropped, the bigger circle reads alone
+        }
+
+        if (at != null && now >= _nextRipple && left > 0.5f)
+        {
+            _nextRipple = now + TaskmasterRules.FrenzyRippleSeconds;
+            Ripples++;
+            TaskFx.Ring(at.Value + Vector3.up * 0.06f, TaskmasterRules.FrenzyAuraRadius * 0.35f, TaskmasterRules.FrenzyAuraRadius * 1.25f, 0.75f, TaskFx.Gold, 0.22f);
         }
     }
+
+    private static Vector3 _auraScale = Vector3.one;
+    private static float _nextRipple;
+
+    /// <summary>Self-test: gold ripples sent out from under the wizard.</summary>
+    public static int Ripples;
 
     /// <summary>Ends a frenzy now (its time ran out, the mission ended, or the self-test cleans up).</summary>
     public static void Stop(PlayerStats? stats = null)
     {
         _until = -1f;
+        FrenzyBuffIcon.Hide();
         if (_aura != null) Object.Destroy(_aura);
         _aura = null;
         stats ??= Stats();

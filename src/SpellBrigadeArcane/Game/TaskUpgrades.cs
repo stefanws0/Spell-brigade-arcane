@@ -1092,6 +1092,24 @@ internal static class TaskUpgrades
     }
 
     /// <summary>Every frame: keep the stone rings on the frozen enemies, and let them go when their time is up.</summary>
+    /// <summary>Thawed enemies whose animators had to be restarted by hand (self-test and log).</summary>
+    public static int AnimatorsRestarted;
+
+    /// <summary>Gets a thawed enemy's animation going again (the game's speed handlers, then any animator left at a standstill).</summary>
+    internal static void Thaw(Transform body)
+    {
+        foreach (var handler in body.GetComponentsInChildren<AnimationSpeedHandler>(true))
+            if (handler != null) handler.UpdateAnimationSpeed();
+        foreach (var animator in body.GetComponentsInChildren<Animator>(true))
+        {
+            if (animator == null || !animator.gameObject.activeInHierarchy) continue;
+            if (animator.enabled && animator.speed > 0.001f) continue;
+            animator.enabled = true;
+            if (animator.speed <= 0.001f) animator.speed = 1f;
+            if (++AnimatorsRestarted <= 5) ModLog.Info($"Taskmaster: restarted a thawed {body.name}'s animator {animator.name}.");
+        }
+    }
+
     /// <summary>Right after a hit kills a stoned enemy (from the damage hook): its skin comes off before its death effect plays.</summary>
     public static void ReleaseDeadStone() => UpdateStone(0f, deadOnly: true);
 
@@ -1124,6 +1142,18 @@ internal static class TaskUpgrades
             catch
             {
                 // enemy already gone
+            }
+
+            try
+            {
+                // 12-03: thawed enemies slid around without animating; once nothing else freezes them, ask the game's own
+                // animation speed handlers to recompute and make sure their animators run
+                if (held.Body != null && !held.Body.WasCollected && held.Freeze != null && !held.Freeze.WasCollected && !held.Freeze.IsFrozen)
+                    Thaw(held.Body);
+            }
+            catch (Exception ex)
+            {
+                ModLog.WarnOnce("tm-thaw", $"Taskmaster: restarting a thawed enemy's animation failed ({ex.GetType().Name}: {ex.Message}).");
             }
 
             foreach (var (r, original) in held.Swapped)

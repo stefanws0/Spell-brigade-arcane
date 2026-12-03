@@ -737,9 +737,25 @@ internal static class TaskmasterSelfTest
         Check(Math.Abs(fireOn - fire) > 0.001f, F($"frenzy changed {spell}'s fire rate ({fire:0.###} -> {fireOn:0.###}, character bonus {PlayerAccess.CharacterValue(stats!, StatType.FireRate):0.##})"));
         Check(moveOn > move + 0.001f, F($"frenzy raised move speed ({move:0.##} -> {moveOn:0.##})"));
         Check(Math.Abs(Frenzy.EndsAt - Time.time - TaskmasterRules.FrenzySeconds) < 1.5f, F($"the frenzy lasts {TaskmasterRules.FrenzySeconds:0} s (ends in {Frenzy.EndsAt - Time.time:0.#} s)"));
-        yield return 2f;
+        // 12-03: the circle turns and breathes with gold ripples, and a buff icon with a timer sits above the health bar
+        var ripples = Frenzy.Ripples;
+        if (body != null) CloseUpFollow(body.transform, 7f);
+        for (var f = 1; f <= 4; f++)
+        {
+            yield return 0.25f;
+            Capture($"hunt-frenzy-ground-{f}");
+        }
+
+        Check(Frenzy.Ripples > ripples, F($"gold ripples run out from under the wizard ({Frenzy.Ripples - ripples} in 1 s)"));
+        Check(FrenzyBuffIcon.ShownBy != "none", $"the frenzy buff icon is up ({FrenzyBuffIcon.ShownBy})");
+        CloseUpOff();
+        yield return 0.5f;
+        Capture("hunt-frenzy-buff-icon");
+        yield return 1f;
         Capture("hunt-frenzy-run");
         Frenzy.Stop();
+        yield return 0.1f;
+        Check(FrenzyBuffIcon.ShownBy == "none", "the buff icon goes when the frenzy ends");
         yield return 0.2f;
         var fireOff = PlayerAccess.SpellValue(stats!, spell, StatType.FireRate);
         var moveOff = PlayerAccess.CharacterValue(stats!, StatType.MovementSpeed);
@@ -783,6 +799,30 @@ internal static class TaskmasterSelfTest
         Check(frozen > 0, $"the game sees them as frozen ({frozen} of {crabs.Count})");
         yield return TaskmasterRules.StoneSeconds + 0.5f;
         Check(TaskUpgrades.StoneNow == 0, $"they thaw after {TaskmasterRules.StoneSeconds:0} s ({TaskUpgrades.StoneNow} still stone)");
+        // 12-03: thawed enemies glided around without animating
+        yield return 0.3f;
+        int animated = 0, still = 0;
+        var stillReport = "";
+        foreach (var c in crabs)
+        {
+            if (c == null || c.WasCollected) continue;
+            foreach (var a in c.GetComponentsInChildren<Animator>(false))
+            {
+                if (a == null) continue;
+                if (a.enabled && a.speed > 0.001f) animated++;
+                else
+                {
+                    still++;
+                    if (stillReport.Length < 200) stillReport += F($"{a.name} enabled={a.enabled} speed={a.speed:0.##}; ");
+                }
+            }
+        }
+
+        Mark(F($"after the thaw: {animated} animator(s) running, {still} stopped, {TaskUpgrades.AnimatorsRestarted} restarted by hand. {stillReport}"));
+        Check(still == 0 && animated > 0, F($"thawed enemies animate again ({animated} running, {still} stopped)"));
+        if (crabs.Count > 0 && crabs[0] != null) CloseUp(crabs[0].transform.position, 6f);
+        yield return 0.5f;
+        Capture("petrified-thawed-walking");
         var (before, after) = TaskUpgrades.LastTimer2;
         Check(after > before * 1.2f, F($"+25% gives more time ({before:0} -> {after:0} s)"));
 
