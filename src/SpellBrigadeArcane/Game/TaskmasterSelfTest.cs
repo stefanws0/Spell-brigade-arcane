@@ -801,24 +801,30 @@ internal static class TaskmasterSelfTest
         Check(TaskUpgrades.StoneNow == 0, $"they thaw after {TaskmasterRules.StoneSeconds:0} s ({TaskUpgrades.StoneNow} still stone)");
         // 12-03: thawed enemies glided around without animating
         yield return 0.3f;
+        // r32: the crabs animate by vertex animation (VertexAnimationSpeedHandler), a frame rate in their renderers' blocks
         int animated = 0, still = 0;
-        var stillReport = "";
+        var block = new MaterialPropertyBlock();
         foreach (var c in crabs)
         {
             if (c == null || c.WasCollected) continue;
-            foreach (var a in c.GetComponentsInChildren<Animator>(false))
+            foreach (var v in c.GetComponentsInChildren<VertexAnimationSpeedHandler>(false))
             {
-                if (a == null) continue;
-                if (a.enabled && a.speed > 0.001f) animated++;
-                else
+                if (v == null || v.animatedRenderers == null) continue;
+                for (var i = 0; i < v.animatedRenderers.Count; i++)
                 {
-                    still++;
-                    if (stillReport.Length < 200) stillReport += F($"{a.name} enabled={a.enabled} speed={a.speed:0.##}; ");
+                    var r = v.animatedRenderers[i];
+                    if (r == null) continue;
+                    r.GetPropertyBlock(block);
+                    if (block.GetFloat(VertexAnimationSpeedHandler.FramerateProperty) > 0.001f) animated++;
+                    else still++;
                 }
             }
+
+            foreach (var a in c.GetComponentsInChildren<Animator>(false))
+                if (a != null) { if (a.enabled && a.speed > 0.001f) animated++; else still++; }
         }
 
-        Mark(F($"after the thaw: {animated} animator(s) running, {still} stopped, {TaskUpgrades.AnimatorsRestarted} restarted by hand. {stillReport}"));
+        Mark(F($"after the thaw: {animated} animated renderer(s)/animator(s), {still} at a standstill"));
         Check(still == 0 && animated > 0, F($"thawed enemies animate again ({animated} running, {still} stopped)"));
         if (crabs.Count > 0 && crabs[0] != null) CloseUp(crabs[0].transform.position, 6f);
         yield return 0.5f;

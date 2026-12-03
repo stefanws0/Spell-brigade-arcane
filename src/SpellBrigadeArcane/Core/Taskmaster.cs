@@ -105,7 +105,7 @@ public static class TaskmasterRules
     public const float KickCooldown = 3f;
 
     /// <summary>A kick's force as a multiple of the core's own push force (the game's player push).</summary>
-    public const float KickForceFactor = 2.6f; // r23: 2.5 fell short from 7 units; the reach is 4.5 now (12-03)
+    public const float KickForceFactor = 3.2f; // r32: 2.6 moved a core only 0.4 m a kick; back to the tested force
 
     /// <summary>
     /// No kicks this many seconds after the objective starts (Stefan 12-03: three of five cores were in before he had

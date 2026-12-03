@@ -1100,6 +1100,8 @@ internal static class TaskUpgrades
     {
         foreach (var handler in body.GetComponentsInChildren<AnimationSpeedHandler>(true))
             if (handler != null) handler.UpdateAnimationSpeed();
+        foreach (var vertex in body.GetComponentsInChildren<VertexAnimationSpeedHandler>(true))
+            if (vertex != null) vertex.UpdateAnimationSpeed();
         foreach (var animator in body.GetComponentsInChildren<Animator>(true))
         {
             if (animator == null || !animator.gameObject.activeInHierarchy) continue;
@@ -1135,26 +1137,6 @@ internal static class TaskUpgrades
         foreach (var key in done)
         {
             var held = Stone[key];
-            try
-            {
-                if (held.Freeze != null && !held.Freeze.WasCollected) held.Freeze.RemoveFreezeStack(StoneSource);
-            }
-            catch
-            {
-                // enemy already gone
-            }
-
-            try
-            {
-                // 12-03: thawed enemies slid around without animating; once nothing else freezes them, ask the game's own
-                // animation speed handlers to recompute and make sure their animators run
-                if (held.Body != null && !held.Body.WasCollected && held.Freeze != null && !held.Freeze.WasCollected && !held.Freeze.IsFrozen)
-                    Thaw(held.Body);
-            }
-            catch (Exception ex)
-            {
-                ModLog.WarnOnce("tm-thaw", $"Taskmaster: restarting a thawed enemy's animation failed ({ex.GetType().Name}: {ex.Message}).");
-            }
 
             foreach (var (r, original) in held.Swapped)
             {
@@ -1180,6 +1162,28 @@ internal static class TaskUpgrades
                 }
             }
 
+            // r32: the freeze comes off AFTER the original property blocks are back: the blocks were saved while frozen, so
+            // putting them back last froze the vertex animation's frame rate at 0 again (thawed enemies glided)
+            try
+            {
+                if (held.Freeze != null && !held.Freeze.WasCollected) held.Freeze.RemoveFreezeStack(StoneSource);
+            }
+            catch
+            {
+                // enemy already gone
+            }
+
+            try
+            {
+                // 12-03: thawed enemies slid around without animating; once nothing else freezes them, ask the game's own
+                // animation speed handlers to recompute and make sure their animators run
+                if (held.Body != null && !held.Body.WasCollected && held.Freeze != null && !held.Freeze.WasCollected && !held.Freeze.IsFrozen)
+                    Thaw(held.Body);
+            }
+            catch (Exception ex)
+            {
+                ModLog.WarnOnce("tm-thaw", $"Taskmaster: restarting a thawed enemy's animation failed ({ex.GetType().Name}: {ex.Message}).");
+            }
             if (held.Ring != null) Object.Destroy(held.Ring.gameObject);
             Stone.Remove(key);
         }
