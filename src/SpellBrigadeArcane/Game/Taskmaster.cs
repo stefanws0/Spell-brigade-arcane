@@ -89,8 +89,12 @@ internal static class Taskmaster
 
     public static void Update(float now)
     {
+        var heap = HeapTrace.Now();
         TaskFx.Update();
+        HeapTrace.Add(11, heap);
+        heap = HeapTrace.Now();
         Frenzy.Update(now); // outlives the Hunt objective
+        HeapTrace.Add(12, heap);
         StartPending();
         var identity = MissionBonuses.Identity;
         if (identity == null)
@@ -137,7 +141,9 @@ internal static class Taskmaster
         if (_kind == null) return;
         try
         {
+            var before = HeapTrace.Now();
             TaskUpgrades.Tick(_kind.Value, active, now);
+            HeapTrace.Add(13, before);
         }
         catch (Exception ex)
         {

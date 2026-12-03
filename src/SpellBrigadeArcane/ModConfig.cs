@@ -16,6 +16,7 @@ internal static class ModConfig
     public static ConfigEntry<string> TestLevelOverride { get; private set; } = null!;
 
     public static ConfigEntry<bool> TestHotkeys { get; private set; } = null!;
+    public static ConfigEntry<bool> HeapTrace { get; private set; } = null!;
 
     public static ConfigEntry<float> BirdYaw { get; private set; } = null!;
 
@@ -50,6 +51,9 @@ internal static class ModConfig
         TestHotkeys = config.Bind("Debug", "TestHotkeys", false,
             "Test aid: in a mission, Ctrl+8 infuses one of your Spells with the next element (Fire, Ice, Acid, Lightning, " +
             "Dark in turn), without the choice screen; Ctrl+9 drops a Health Potion next to you (host or solo).");
+
+        HeapTrace = config.Bind("Debug", "HeapTrace", false,
+            "Perf aid: logs every 30 s how much of the game's heap each part of this mod's frame update fills.");
 
         BirdYaw = config.Bind("General", "BirdYaw", 0f,
             "Turns the Collector's bird model by this many degrees, for a model in plugins/SpellBrigadeArcane/birds/ that " +

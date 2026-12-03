@@ -82,7 +82,9 @@ internal static class CollectorBird
 
     public static void Update(float now)
     {
+        var heap = HeapTrace.Now();
         BirdMark.Update();
+        HeapTrace.Add(14, heap);
         var identity = MissionBonuses.Identity;
         if (!MissionBonuses.CollectorActive || identity == null)
         {
@@ -111,7 +113,9 @@ internal static class CollectorBird
             _attractorTarget = new ICanAttractExperience(_attractor.Pointer);
         }
 
+        heap = HeapTrace.Now();
         CollectOrbs();
+        HeapTrace.Add(15, heap);
         if (_bird == null && !TryMakeBird()) return; // needs an orb on the map to copy its look
         _brain ??= new BirdBrain(ToNumerics(owner + Vector3.up * BirdBrain.Height), MissionBonuses.CollectorCapacity) { Ground = GroundAt };
         // Keep the whole bird (body, dipping wings, the load in its claws) above the ground, at its current size.
