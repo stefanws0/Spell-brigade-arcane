@@ -96,16 +96,25 @@ public static class TaskmasterRules
     public const float GuardScale = 1.4f;
 
     /// <summary>A core within this many units of the zone's edge gets kicked in by the nearest goalkeeper.</summary>
-    public const float GuardReach = 7f;
+    public const float GuardReach = 4.5f; // Stefan 12-03: 7 kicked cores in from too far away
 
     /// <summary>A goalkeeper's dash out, kick and walk back, in seconds.</summary>
-    public const float GuardTripSeconds = 1.6f;
+    public const float GuardTripSeconds = 2.4f; // Stefan 12-03: 1.6 was too fast to follow
 
     /// <summary>Seconds between two kicks of the same core.</summary>
-    public const float KickCooldown = 1.2f;
+    public const float KickCooldown = 3f;
 
     /// <summary>A kick's force as a multiple of the core's own push force (the game's player push).</summary>
-    public const float KickForceFactor = 3.2f; // r23: landing on arrival, 2.5 left the core short of the zone
+    public const float KickForceFactor = 2.6f; // r23: 2.5 fell short from 7 units; the reach is 4.5 now (12-03)
+
+    /// <summary>
+    /// No kicks this many seconds after the objective starts (Stefan 12-03: three of five cores were in before he had
+    /// found the objective).
+    /// </summary>
+    public const float PushGraceSeconds = 15f;
+
+    /// <summary>A goalkeeper only kicks a core while a player is this close to it: they help, they don't play alone.</summary>
+    public const float KickPlayerNear = 12f;
 
     /// <summary>How far behind the core (seen from the zone) the crab stands to kick it.</summary>
     public const float KickStandOff = 1.4f;

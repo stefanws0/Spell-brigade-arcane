@@ -624,6 +624,7 @@ internal static class TaskmasterSelfTest
         core.transform.position = spot;
         var before = radius + 4f;
         var kicks = TaskUpgrades.Kicks;
+        TaskUpgrades.KickAnywhere = true; // the step runs before the start grace and away from the wizard
         CloseUp(spot, 9f); // r18: the zone-wide shot made the kick burst a speck
         yield return 0.25f;
         Capture("push-runup"); // 0.7.1: the crab should be on its way, the core still where it was
@@ -637,6 +638,7 @@ internal static class TaskmasterSelfTest
         Check(TaskUpgrades.Kicks > kicks, $"a goalkeeper kicked the core ({TaskUpgrades.Kicks} kicks)");
         Check(core.isInZone || after < radius, F($"the core ended up in the zone ({before:0.#} -> {after:0.#} from the centre, zone radius {radius:0.#})"));
         Capture("push-scored");
+        TaskUpgrades.KickAnywhere = false;
     }
 
     /// <summary>A Push objective with Taskmaster fully off, ended the same way: does the game's own Push end log an error too?</summary>

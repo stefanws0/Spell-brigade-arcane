@@ -45,6 +45,28 @@ internal static class TaskUpgrades
     {
         End();
         _lastTick = now;
+        _begunAt = now;
+    }
+
+    private static float _begunAt;
+
+    /// <summary>Self-test: kick without the start grace and without a player next to the core.</summary>
+    public static bool KickAnywhere;
+
+    /// <summary>A living wizard within <paramref name="reach"/> of a spot (any player, for co-op).</summary>
+    private static bool PlayerNear(Vector3 at, float reach)
+    {
+        var players = PlayerAccess.Identities();
+        if (players == null) return false;
+        for (var i = 0; i < players.Count; i++)
+        {
+            var body = players[i] == null ? null : players[i].currentGameplayPlayer;
+            if (body == null) continue;
+            var p = body.transform.position;
+            if (TaskmasterRules.Distance(p.x, p.z, at.x, at.z) <= reach) return true;
+        }
+
+        return false;
     }
 
     public static string Summary() => FormattableString.Invariant(
@@ -53,6 +75,7 @@ internal static class TaskUpgrades
     public static void End()
     {
         Cool.Clear();
+        KickAnywhere = false;
         Done.Clear();
         LastTimer.Clear();
         BaseFollow.Clear();
@@ -254,6 +277,8 @@ internal static class TaskUpgrades
             var c = core.transform.position;
             var fromCenter = TaskmasterRules.Distance(c.x, c.z, zone.x, zone.z);
             if (fromCenter > zoneRadius + TaskmasterRules.GuardReach) continue; // not near the goal yet
+            // 12-03: give the player time to find the objective, and only help with cores a player is working on
+            if (!KickAnywhere && (now - _begunAt < TaskmasterRules.PushGraceSeconds || !PlayerNear(c, TaskmasterRules.KickPlayerNear))) continue;
             var guard = NearestGuard(c, now);
             if (guard == null || !Cool.TryUse(id, now, TaskmasterRules.KickCooldown)) continue;
             var (dx, dz) = TaskmasterRules.Direction(c.x, c.z, zone.x, zone.z);
