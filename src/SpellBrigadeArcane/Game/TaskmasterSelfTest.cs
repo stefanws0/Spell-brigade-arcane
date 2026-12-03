@@ -301,7 +301,7 @@ internal static class TaskmasterSelfTest
             var elite = elites[0];
             var health = Health(elite);
             if (!Check(health != null, "the elite has health")) yield break;
-            yield return WaitFor(() => CollectorBird.State == BirdState.Idle && CollectorBird.CarriedCount == 0, 10f); // r25: a dive needs an idle bird
+            yield return WaitFor(() => (CollectorBird.State == BirdState.Idle || CollectorBird.State == BirdState.Fetching) && CollectorBird.CarriedCount == 0, 10f); // r30: a dive needs an empty-handed bird
             var made = BirdMark.Made;
             var dives = CollectorBird.Dives;
             CollectorBird.DiveNow();

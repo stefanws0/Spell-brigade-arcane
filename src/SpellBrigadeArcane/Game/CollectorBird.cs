@@ -315,7 +315,7 @@ internal static class CollectorBird
         }
 
         var now = Time.time;
-        if (!CollectorRules.CanDive(MissionBonuses.CollectorMasteryActive, now, _nextDive, brain.State == BirdState.Idle && brain.Carried.Count == 0)) return;
+        if (!CollectorRules.CanDive(MissionBonuses.CollectorMasteryActive, now, _nextDive, (brain.State == BirdState.Idle || brain.State == BirdState.Fetching) && brain.Carried.Count == 0)) return;
         var target = BirdMark.Nearest(owner, CollectorRules.DiveReach);
         if (target == null)
         {

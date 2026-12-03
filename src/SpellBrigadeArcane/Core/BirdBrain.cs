@@ -170,7 +170,9 @@ public sealed class BirdBrain
     /// <summary>Collector Mastery: dive onto a tough enemy at this spot (only from circling, with nothing carried).</summary>
     public bool Dive(Vector3 target)
     {
-        if (State != BirdState.Idle || _carried.Count > 0) return false;
+        // r30: empty-handed while fetching counts too; with orbs everywhere late in a run the bird is never Idle
+        if ((State != BirdState.Idle && State != BirdState.Fetching) || _carried.Count > 0) return false;
+        Target = null;
         DiveTarget = target;
         _chaseTime = 0f;
         State = BirdState.Diving;

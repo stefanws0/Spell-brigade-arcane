@@ -314,3 +314,17 @@ public class BirdPotionFirstTests
         Xunit.Assert.Equal(2, brain.Target);
     }
 }
+
+public class BirdDiveWhileFetchingTests
+{
+    [Fact]
+    public void EmptyHandedFetchingBird_CanDive()
+    {
+        var brain = new SpellBrigadeArcane.Core.BirdBrain(new System.Numerics.Vector3(0f, 3f, 0f));
+        var orb = new SpellBrigadeArcane.Core.OrbSpot(1, new System.Numerics.Vector3(8f, 0f, 0f));
+        brain.Tick(0.02f, System.Numerics.Vector3.Zero, new[] { orb });
+        Xunit.Assert.Equal(SpellBrigadeArcane.Core.BirdState.Fetching, brain.State);
+        Xunit.Assert.True(brain.Dive(new System.Numerics.Vector3(-10f, 0f, 0f)));
+        Xunit.Assert.Equal(SpellBrigadeArcane.Core.BirdState.Diving, brain.State);
+    }
+}
