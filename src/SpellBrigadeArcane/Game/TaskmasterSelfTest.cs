@@ -496,7 +496,14 @@ internal static class TaskmasterSelfTest
         var reach = point.currentRadius * TaskmasterRules.PulseRadiusFactor;
         var enemies = Spawn(EnemyType.FleshCrab, center, reach * 0.6f, 6);
         CloseUp(center, reach * 2.6f);
-        yield return 1.5f;
+        // r25/r27: a small, fast circle filled past half during this wait and pulsed early (then NaN travel);
+        // hold it under half until we measure
+        for (var held = 0f; held < 1.5f; held += 0.1f)
+        {
+            point.captureTimer = point.captureTimeInSeconds * 0.3f;
+            yield return 0.1f;
+        }
+
         var before = MeanDistance(enemies, center);
         var pulses = TaskUpgrades.Pulses;
         TaskUpgrades.LastKnocks.Clear();
