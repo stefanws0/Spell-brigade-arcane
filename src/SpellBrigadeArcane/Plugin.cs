@@ -11,7 +11,7 @@ public class Plugin : BasePlugin
 {
     public const string Guid = "com.stefanws0.spellbrigadearcane";
     public const string Name = "SpellBrigadeArcane";
-    public const string Version = "0.7.1";
+    public const string Version = "0.7.2";
 
     /// <summary>For the mod's one patch (Long Shot). Nothing is patched at load.</summary>
     public static Harmony Harmony { get; private set; } = null!;
@@ -26,6 +26,7 @@ public class Plugin : BasePlugin
         ArcaneRunner.Instance = AddComponent<ArcaneRunner>();
         Game.KitSelfTest.Register(); // Gamble's steps for the Test Kit's hands-free self-test, when the kit is there
         Game.TaskmasterSelfTest.Register(); // Taskmaster objective upgrade steps (orders 900-985)
+        Game.Spawned.Install(); // perf: live lists of summons, turret spells and potions instead of level searches
         ModLog.Step("Load: done");
         ModLog.Info($"{Name} {Version} loaded. Scan: {(ModConfig.Scan.Value ? "ON" : "off")}.");
     }

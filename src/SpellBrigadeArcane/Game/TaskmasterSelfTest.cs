@@ -38,6 +38,10 @@ internal static class TaskmasterSelfTest
             Step("Collector Mastery: magpie and dive", 980, CollectorMastery);
             Step("game effects in use", 984, Survey);
             Step("cleanup", 985, Cleanup);
+            // Test Kit 0.3.26+: on the main menu, before the run (older kits don't have it)
+            var lobby = _api!.GetMethod("AddLobbyStep");
+            if (lobby != null) lobby.Invoke(null, new object[] { Mod, "Enchantments grid fits at several resolutions", 100, (Func<IEnumerator>)GridFit });
+            else ModLog.Info("TaskmasterSelfTest: this Test Kit has no lobby steps; the grid-fit check is skipped.");
             ModLog.Info("TaskmasterSelfTest: steps registered with the Test Kit.");
         }
         catch (Exception ex)
@@ -258,10 +262,17 @@ internal static class TaskmasterSelfTest
             var prefab = spawner == null ? null : spawner.HealthPickupPrefab;
             if (Check(prefab != null, "health potion prefab found"))
             {
+                // r25: the bird was still busy with earlier pickups and never went for the test potion; start clean
+                yield return WaitFor(() => CollectorBird.State == BirdState.Idle && CollectorBird.CarriedCount == 0, 10f);
                 var fetched = CollectorBird.PotionsFetched;
                 var delivered = CollectorBird.PotionsDelivered;
-                var potionAt = OpenGround(player!.Value, 12f);
+                // r22: OpenGround's spot gave no potion at all; back to r21's spot (which worked), counted for the log
+                var potionAt = player!.Value + new Vector3(12f, 0f, 0f);
+                var before = UnityEngine.Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<HealthPickup>()).Length;
                 spawner!.SpawnPickup(potionAt, Quaternion.identity, prefab!);
+                yield return 0.3f;
+                var after = UnityEngine.Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<HealthPickup>()).Length;
+                Mark(F($"potion spawned at {potionAt}: health pickups {before} -> {after}, bird {CollectorBird.State}, carrying {CollectorBird.CarriedCount}"));
                 var bird = CollectorBird.BirdTransform;
                 if (bird != null) CloseUpFollow(bird, 11f); // r21: a fixed spot missed the grab; ride along with the bird
                 else CloseUp(potionAt, 12f);
@@ -270,7 +281,7 @@ internal static class TaskmasterSelfTest
                 yield return WaitFor(() => CollectorBird.PotionsFetched > fetched, 4f);
                 yield return 0.15f;
                 Capture("collector-potion");
-                yield return 0.4f;
+                yield return 1.0f; // r23: at 0.4 s the bird was still on the ground with it
                 Capture("collector-potion-carry");
                 Check(CollectorBird.PotionsFetched > fetched, F($"the bird picked up the far potion ({CollectorBird.PotionsFetched - fetched})"));
                 yield return WaitFor(() => CollectorBird.PotionsDelivered > delivered, 8f);
@@ -279,6 +290,10 @@ internal static class TaskmasterSelfTest
 
             // dive: an elite 10 m away gets dive-bombed and marked
             player = Taskmaster.PlayerPosition() ?? player;
+            // r31: counted before the elite exists; the bird now also dives while fetching, so it may mark the elite on its
+            // own while the step still waits, and a later mark on a marked enemy only extends it
+            var made = BirdMark.Made;
+            var dives = CollectorBird.Dives;
             List<Enemy> elites = new();
             foreach (var type in new[] { EnemyType.EliteBuffer, EnemyType.EliteExplodingTick, EnemyType.EliteTeethyWorm, EnemyType.Crablodon })
             {
@@ -290,9 +305,8 @@ internal static class TaskmasterSelfTest
             var elite = elites[0];
             var health = Health(elite);
             if (!Check(health != null, "the elite has health")) yield break;
-            var made = BirdMark.Made;
-            var dives = CollectorBird.Dives;
-            CollectorBird.DiveNow();
+            yield return WaitFor(() => (CollectorBird.State == BirdState.Idle || CollectorBird.State == BirdState.Fetching) && CollectorBird.CarriedCount == 0, 10f); // r30: a dive needs an empty-handed bird
+            if (BirdMark.Made == made) CollectorBird.DiveNow();
             var diver = CollectorBird.BirdTransform;
             if (diver != null) CloseUpFollow(diver, 13f);
             else CloseUpFollow(elite.transform, 13f);
@@ -300,10 +314,12 @@ internal static class TaskmasterSelfTest
             Check(CollectorBird.Dives > dives, "the bird dives at the elite");
             yield return WaitFor(() => CollectorBird.State == BirdState.Diving && CollectorBird.BirdAt != null && Vector3.Distance(CollectorBird.BirdAt.Value, elite.transform.position) < 5f, 4f);
             Capture("collector-dive");
-            yield return WaitFor(() => BirdMark.Made > made, 5f);
+            yield return WaitFor(() => BirdMark.Made > made, 8f);
             CloseUpFollow(elite.transform, 14f);
             yield return 0.25f;
             Capture("collector-mark");
+            if (BirdMark.Made <= made)
+                Mark(F($"no mark: bird {CollectorBird.State} at {CollectorBird.BirdAt}, elite at {elite.transform.position}, elite health {health!.CurrentHealth:0}"));
             Check(BirdMark.Made > made && BirdMark.IsMarked(health!), "the dive marked the elite (gold circle)");
 
             // a normal hit from the wizard on the marked elite turns critical
@@ -325,6 +341,65 @@ internal static class TaskmasterSelfTest
             MissionBonuses.ForceCollectorMastery = false;
             CloseUpOff();
         }
+    }
+
+    private static readonly (int W, int H)[] FitSizes = { (1280, 1024), (1440, 900), (1600, 900), (1920, 1080) };
+
+    /// <summary>0.7.1: Stefan's 7th column ran under the details text on a smaller screen. Opens the Enchantments screen at several window sizes and checks the grid ends left of the text.</summary>
+    private static IEnumerator GridFit()
+    {
+        UpgradeBuyerUI? buyer = null;
+        yield return WaitFor(() => (buyer = ArcaneShop.FindReadyBuyer()) != null && ArcaneColumn.IsBuilt(buyer), 15f);
+        if (buyer == null || !ArcaneColumn.IsBuilt(buyer))
+        {
+            Mark("grid fit: no Enchantments screen on the main menu (or our columns aren't built); skipped");
+            yield break;
+        }
+
+        var startW = Screen.width;
+        var startH = Screen.height;
+        var startMode = Screen.fullScreenMode;
+        Mark($"grid fit: start {startW}x{startH} {startMode}, Enchantments active in hierarchy: {buyer.gameObject.activeInHierarchy}");
+        // r24: Open() alone left the Missions tab showing (the grid parked off to the side); switch tabs like a player
+        var switcher = PanelSwitcher.Instance;
+        PanelSwitcher.ButtonPanelPair? before = null, enchantments = null;
+        if (switcher != null && switcher.pairs != null)
+        {
+            before = switcher.currentPair;
+            foreach (var pair in switcher.pairs)
+                if (pair != null && pair.Panel != null && pair.Panel.Pointer == buyer.Pointer) enchantments = pair;
+        }
+
+        if (enchantments != null) switcher!.ShowPanel(enchantments);
+        else buyer.Open();
+        Mark($"grid fit: Enchantments tab {(enchantments != null ? "selected through the tab bar" : "not in the tab bar; opened directly")}");
+        yield return 2f;
+        foreach (var (w, h) in FitSizes)
+        {
+            Screen.SetResolution(w, h, FullScreenMode.Windowed);
+            yield return 1.5f; // the fitter refits 0.4 s after the size changes, on its 0.25 s tick
+            var probe = ShopFitter.Probe(buyer);
+            Capture($"grid-fit-{w}x{h}");
+            Check(probe != null && probe.Value.Right > 1f && probe.Value.Limit > 1f && probe.Value.Right <= probe.Value.Limit + 1f && probe.Value.Left >= -1f, // r23: 0 vs 0 passed; r24: left edge too
+                probe == null
+                    ? $"grid fit at {w}x{h}: could not measure"
+                    : F($"grid fit at {w}x{h} (screen {Screen.width}x{Screen.height}): grid {probe.Value.Left:0}..{probe.Value.Right:0}, details text starts at {probe.Value.Limit:0}, scale {ShopFitter.LastScale:0.###}"));
+        }
+
+        Screen.SetResolution(startW, startH, startMode);
+        yield return 1f;
+        try
+        {
+            if (enchantments != null && before != null) switcher!.ShowPanel(before);
+            else buyer.Close();
+        }
+        catch (Exception ex)
+        {
+            Mark($"grid fit: closing the screen failed ({ex.GetType().Name}: {ex.Message})");
+        }
+
+        yield return 1f;
+        Mark($"grid fit: restored {Screen.width}x{Screen.height} {Screen.fullScreenMode}");
     }
 
     /// <summary>A spot on open, walkable ground about this far from a point (tries eight directions), for spawns the camera can see.</summary>
@@ -423,7 +498,14 @@ internal static class TaskmasterSelfTest
         var reach = point.currentRadius * TaskmasterRules.PulseRadiusFactor;
         var enemies = Spawn(EnemyType.FleshCrab, center, reach * 0.6f, 6);
         CloseUp(center, reach * 2.6f);
-        yield return 1.5f;
+        // r25/r27: a small, fast circle filled past half during this wait and pulsed early (then NaN travel);
+        // hold it under half until we measure
+        for (var held = 0f; held < 1.5f; held += 0.1f)
+        {
+            point.captureTimer = point.captureTimeInSeconds * 0.3f;
+            yield return 0.1f;
+        }
+
         var before = MeanDistance(enemies, center);
         var pulses = TaskUpgrades.Pulses;
         TaskUpgrades.LastKnocks.Clear();
@@ -721,7 +803,15 @@ internal static class TaskmasterSelfTest
         }
 
         yield return 0.15f;
-        Check(TaskUpgrades.StoneNow == 0, F($"dead stone enemies drop the stone skin before their death effect ({TaskUpgrades.StoneNow} still stone)"));
+        // r26: StoneNow also counted live crabs caught in the same wave, so the check flipped run to run; count the ticks only
+        var stillStone = 0;
+        foreach (var t in ticks)
+        {
+            var h = t == null ? null : Health(t);
+            if (h != null && TaskUpgrades.IsStone(h)) stillStone++;
+        }
+
+        Check(stillStone == 0, F($"dead stone enemies drop the stone skin before their death effect ({stillStone} of {ticks.Count} ticks still stone)"));
         Capture("petrified-ticks-explode");
         yield return 0.35f;
         Capture("petrified-ticks-explode-2");

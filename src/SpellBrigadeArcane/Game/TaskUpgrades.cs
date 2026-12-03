@@ -296,8 +296,9 @@ internal static class TaskUpgrades
 
         // the burst sits where crab and core meet, small enough not to hide either
         var hit = Vector3.Lerp(guard.To, c, 0.5f);
-        if (GameVfx.Play(GameVfx.Shockwave, hit, 2.5f, 1f, TaskFx.Gold, true, GameVfx.ShockwaveDrops) == null) TaskFx.Ring(hit, 0.3f, 1.5f, 0.35f, TaskFx.Gold, 0.12f);
-        GameVfx.Play(GameVfx.Burst, hit + Vector3.up * 0.4f, 1.6f, 1f, TaskFx.Gold, true);
+        // r22: the shockwave ring swallowed the crab and flashed it white; a small burst at the contact point is enough
+        hit = Vector3.Lerp(guard.To, c, 0.7f);
+        GameVfx.Play(GameVfx.Burst, hit + Vector3.up * 0.3f, 1.1f, 0.8f, TaskFx.Gold, false);
         Kicks++;
         if (Kicks <= 3)
         {
@@ -850,6 +851,14 @@ internal static class TaskUpgrades
     public static int Waves, Stoned;
     public static int StoneNow => Stone.Count;
 
+    /// <summary>Self-test: is this enemy (by its health) still held in stone?</summary>
+    public static bool IsStone(HealthContainer health)
+    {
+        foreach (var held in Stone.Values)
+            if (held.Health != null && !held.Health.WasCollected && held.Health.Pointer == health.Pointer) return true;
+        return false;
+    }
+
     private sealed class StoneHold
     {
         public FreezeStateHandler? Freeze;
@@ -902,6 +911,26 @@ internal static class TaskUpgrades
             for (var i = 0; i < original.Length; i++) swap[i] = stone;
             r.sharedMaterials = swap;
             held.Swapped.Add((r, original));
+            if (!isSkinned)
+            {
+                // r22: the ticks' own property block (the game's flash/glow values) turned the statue material chalk
+                // white; the stone gets a clean block while it is on, the original goes back on release
+                var block = new MaterialPropertyBlock();
+                r.GetPropertyBlock(block);
+                held.Tinted.Add((r, block));
+                // r23: a clean block alone left them mauve; set the stone's colour slots to the statues' grey
+                var grey = new MaterialPropertyBlock();
+                var shader = stone.shader;
+                for (var p = 0; shader != null && p < shader.GetPropertyCount(); p++)
+                {
+                    if (shader.GetPropertyType(p) != UnityEngine.Rendering.ShaderPropertyType.Color) continue;
+                    var prop = shader.GetPropertyName(p);
+                    if (prop.Contains("Emission")) grey.SetColor(prop, Color.black);
+                    else if (prop.Contains("Color") || prop.Contains("Tint") || prop.Contains("Albedo") || prop.Contains("Base")) grey.SetColor(prop, StoneTintColour);
+                }
+
+                r.SetPropertyBlock(grey);
+            }
         }
     }
 
@@ -1038,7 +1067,10 @@ internal static class TaskUpgrades
     }
 
     /// <summary>Every frame: keep the stone rings on the frozen enemies, and let them go when their time is up.</summary>
-    private static void UpdateStone(float now, bool releaseAll = false)
+    /// <summary>Right after a hit kills a stoned enemy (from the damage hook): its skin comes off before its death effect plays.</summary>
+    public static void ReleaseDeadStone() => UpdateStone(0f, deadOnly: true);
+
+    private static void UpdateStone(float now, bool releaseAll = false, bool deadOnly = false)
     {
         if (Stone.Count == 0) return;
         List<IntPtr>? done = null;
@@ -1047,13 +1079,13 @@ internal static class TaskUpgrades
             // Stefan 12-02: a stoned exploding enemy blew up in stone; the skin comes off the moment it dies, before its death effect
             var alive = held.Body != null && !held.Body.WasCollected && held.Body.gameObject.activeInHierarchy &&
                         (held.Health == null || held.Health.WasCollected || held.Health.CurrentHealth > 0f);
-            if (releaseAll || !alive || now >= held.Until)
+            if (releaseAll || !alive || (!deadOnly && now >= held.Until))
             {
                 (done ??= new List<IntPtr>()).Add(key);
                 continue;
             }
 
-            if (held.Ring != null) TaskFx.Circle(held.Ring, held.Body!.position + Vector3.up * 0.15f, 1.1f);
+            if (!deadOnly && held.Ring != null) TaskFx.Circle(held.Ring, held.Body!.position + Vector3.up * 0.15f, 1.1f);
         }
 
         if (done == null) return;

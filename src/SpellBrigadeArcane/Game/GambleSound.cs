@@ -141,12 +141,16 @@ internal static class GambleSound
 
     private static string Path(FMOD.Studio.Bus bus) => bus.getPath(out var p) == RESULT.OK ? p : "?";
 
+    private static StorePanelSoundPlayer? _storePlayer;
+
     /// <summary>The game's own reroll sound from the shop panel (a sampled layer under the synthesised lever).</summary>
     public static void GameReroll()
     {
         try
         {
-            var player = UnityEngine.Object.FindObjectOfType<StorePanelSoundPlayer>();
+            // perf: one search, then the cached player (a pull happens during the run's level-up shop)
+            if (_storePlayer == null || _storePlayer.WasCollected || !_storePlayer) _storePlayer = UnityEngine.Object.FindObjectOfType<StorePanelSoundPlayer>();
+            var player = _storePlayer;
             if (player == null)
             {
                 ModLog.WarnOnce("gamble-sound-reroll", "GambleSound: no StorePanelSoundPlayer; the lever plays without the game's reroll layer.");

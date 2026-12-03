@@ -129,9 +129,21 @@ internal static class KitSelfTest
         }
 
         var toast = GambleShop.LastToast ?? "";
-        if (roll < 0.5) Check(toast.StartsWith("JACKPOT", StringComparison.Ordinal), $"a pull where every card wins says JACKPOT ({toast})");
-        if (roll < 0.5) Check(GambleFx.CoinSpinFrames == 16, $"jackpot coins play the Meshy coin spin ({GambleFx.CoinSpinFrames} frames)");
-        else Check(!toast.Contains("JACKPOT"), $"a losing pull doesn't say JACKPOT ({toast})");
+        // r28: JACKPOT is for a clean sweep of at least three cards (or a x1.5 with no losses); a two-card shop that wins
+        // both says "2 up", by design (Gamble.Summary)
+        var cards = 0;
+        var x15 = false;
+        foreach (var pull in GambleShop.LastPull)
+        {
+            cards++;
+            if (pull.Outcome.Won && pull.Outcome.ValueMultiplier > 1f) x15 = true;
+        }
+
+        var sweep = roll < 0.5 && (cards >= 3 || x15);
+        if (roll < 0.5 && !sweep) Mark($"only {cards} card(s) won, no x1.5: no JACKPOT by the rule ({toast})");
+        if (sweep) Check(toast.StartsWith("JACKPOT", StringComparison.Ordinal), $"a pull where every card wins says JACKPOT ({toast})");
+        if (sweep) Check(GambleFx.CoinSpinFrames == 16, $"jackpot coins play the Meshy coin spin ({GambleFx.CoinSpinFrames} frames)");
+        else Check(!toast.Contains("JACKPOT"), $"a pull that isn't a clean sweep doesn't say JACKPOT ({toast})");
     }
 
     private static IEnumerator PullAndCheck(bool lever, string? name = null)
@@ -239,6 +251,8 @@ internal static class KitSelfTest
             if (pull.WasDud) fair = o.Won ? o.Rarity == 1 : o.Rarity == 0 && o.Dud;
             else if (o.Won) fair = pull.OldRarity == 3 ? o.Rarity == 3 && o.ValueMultiplier > 1f : o.Rarity == pull.OldRarity + 1;
             else fair = pull.OldRarity == 0 ? o.Rarity == 0 && o.Dud : o.Rarity == pull.OldRarity - 1;
+            // r28: a card with no version one step away (Gamble.AtEdge) stays: x1.5 on a win, a dud on a loss
+            if (!fair && !pull.WasDud && o.Rarity == pull.OldRarity && (o.Won ? o.ValueMultiplier > 1f : o.Dud)) fair = true;
             Check(fair, $"card {n}: one rarity step (or the Legendary x1.5 / Common dud rule)");
         }
     }

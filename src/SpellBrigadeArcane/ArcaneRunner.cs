@@ -33,6 +33,7 @@ public class ArcaneRunner : MonoBehaviour
     public void Update()
     {
         var now = Time.unscaledTime;
+        var heap = HeapTrace.Begin(now);
         try
         {
             ArcaneShop.Tick(now);
@@ -41,6 +42,7 @@ public class ArcaneRunner : MonoBehaviour
         {
             ModLog.ErrorThrottled("arcane-shop", ex, now);
         }
+        heap = HeapTrace.Mark(0, heap);
 
         try
         {
@@ -50,6 +52,7 @@ public class ArcaneRunner : MonoBehaviour
         {
             ModLog.ErrorThrottled("mission-bonuses", ex, now);
         }
+        heap = HeapTrace.Mark(1, heap);
 
         try
         {
@@ -59,6 +62,7 @@ public class ArcaneRunner : MonoBehaviour
         {
             ModLog.ErrorThrottled("coop-sync", ex, now);
         }
+        heap = HeapTrace.Mark(2, heap);
 
         try
         {
@@ -68,6 +72,7 @@ public class ArcaneRunner : MonoBehaviour
         {
             ModLog.ErrorThrottled("potion-belt", ex, now);
         }
+        heap = HeapTrace.Mark(3, heap);
 
         try
         {
@@ -78,6 +83,7 @@ public class ArcaneRunner : MonoBehaviour
             LongShotHook.Pause(); // never scale with a stale wizard position
             ModLog.ErrorThrottled("long-shot-update", ex, now);
         }
+        heap = HeapTrace.Mark(4, heap);
 
         try
         {
@@ -87,6 +93,7 @@ public class ArcaneRunner : MonoBehaviour
         {
             ModLog.ErrorThrottled("collector-bird", ex, now);
         }
+        heap = HeapTrace.Mark(5, heap);
 
         try
         {
@@ -96,6 +103,7 @@ public class ArcaneRunner : MonoBehaviour
         {
             ModLog.ErrorThrottled("gamble-shop", ex, now);
         }
+        heap = HeapTrace.Mark(6, heap);
 
         try
         {
@@ -105,6 +113,7 @@ public class ArcaneRunner : MonoBehaviour
         {
             ModLog.ErrorThrottled("taskmaster-update", ex, now);
         }
+        heap = HeapTrace.Mark(7, heap);
 
         try
         {
@@ -114,6 +123,7 @@ public class ArcaneRunner : MonoBehaviour
         {
             ModLog.ErrorThrottled("tier-seven-update", ex, now);
         }
+        heap = HeapTrace.Mark(8, heap);
 
         try
         {
@@ -123,6 +133,7 @@ public class ArcaneRunner : MonoBehaviour
         {
             ModLog.ErrorThrottled("belt-hud", ex, now);
         }
+        heap = HeapTrace.Mark(9, heap);
 
         try
         {
@@ -132,6 +143,7 @@ public class ArcaneRunner : MonoBehaviour
         {
             ModLog.ErrorThrottled("test-hotkeys", ex, now);
         }
+        heap = HeapTrace.Mark(10, heap);
 
         if (ModConfig.DumpArt.Value)
         {

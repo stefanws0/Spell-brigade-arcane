@@ -5,7 +5,8 @@ using System.Collections.Generic;
 using System.Numerics;
 
 /// <summary>An XP orb the bird may fetch: a key that stays the same while the orb exists, and where it is.</summary>
-public readonly record struct OrbSpot(int Key, Vector3 Position);
+/// <summary>Something the bird can fetch. A potion (Magpie) goes before any orb.</summary>
+public readonly record struct OrbSpot(int Key, Vector3 Position, bool Potion = false);
 
 public enum BirdState
 {
@@ -158,18 +159,32 @@ public sealed class BirdBrain
     /// <summary>Removes one carried orb that no longer exists.</summary>
     public void Lost(int key) => _carried.Remove(key);
 
+    /// <summary>Stop fetching and fly home with what it carries now (a potion goes straight to the wizard).</summary>
+    public void ReturnNow()
+    {
+        if (State != BirdState.Fetching || _carried.Count == 0) return;
+        Target = null;
+        State = BirdState.Returning;
+    }
+
     /// <summary>Collector Mastery: dive onto a tough enemy at this spot (only from circling, with nothing carried).</summary>
     public bool Dive(Vector3 target)
     {
-        if (State != BirdState.Idle || _carried.Count > 0) return false;
+        // r30: empty-handed while fetching counts too; with orbs everywhere late in a run the bird is never Idle
+        if ((State != BirdState.Idle && State != BirdState.Fetching) || _carried.Count > 0) return false;
+        Target = null;
         DiveTarget = target;
         _chaseTime = 0f;
+        // r31: from a far orb the plunge can take longer than the orb give-up time; allow for the distance
+        _diveLimit = System.Math.Max(GiveUpSeconds, Vector3.Distance(Position, target) / DiveSpeed * 2.5f + 1.5f);
         State = BirdState.Diving;
         return true;
     }
 
     /// <summary>Where the dive aims (the game layer follows the moving enemy every frame).</summary>
     public Vector3 DiveTarget { get; set; }
+
+    private float _diveLimit = GiveUpSeconds;
 
     /// <summary>The dive hits when this close, at this speed (a fast, steep plunge).</summary>
     public const float StrikeRange = 1.6f;
@@ -207,7 +222,7 @@ public sealed class BirdBrain
                     struck = true;
                     State = BirdState.Idle;
                 }
-                else if (_chaseTime > GiveUpSeconds) State = BirdState.Idle;
+                else if (_chaseTime > _diveLimit) State = BirdState.Idle;
 
                 break;
 
@@ -224,6 +239,14 @@ public sealed class BirdBrain
                 {
                     Target = Nearest(Position, owner, orbs);
                     if (Target == null) State = _carried.Count > 0 ? BirdState.Returning : BirdState.Idle;
+                    break;
+                }
+
+                if (!spot.Value.Potion && Nearest(Position, owner, orbs) is { } better && better != spot.Value.Key && IsPotion(orbs, better))
+                {
+                    // r28: a potion turned up while it chased orbs; the potion goes first
+                    Target = better;
+                    _chaseTime = 0f;
                     break;
                 }
 
@@ -440,22 +463,35 @@ public sealed class BirdBrain
         return null;
     }
 
-    /// <summary>The orb nearest the bird that isn't carried and lies between MinOrbDistance and SearchRadius of the owner (ground distance).</summary>
+    private static bool IsPotion(IReadOnlyList<OrbSpot> orbs, int key)
+    {
+        foreach (var orb in orbs)
+            if (orb.Key == key) return orb.Potion;
+        return false;
+    }
+
+    /// <summary>
+    /// The orb nearest the bird that isn't carried and lies between MinOrbDistance and SearchRadius of the owner (ground
+    /// distance). Any potion in reach goes before every orb.
+    /// </summary>
     private int? Nearest(Vector3 from, Vector3 owner, IReadOnlyList<OrbSpot> orbs)
     {
         int? best = null;
         var bestDistance = float.MaxValue;
+        var bestPotion = false;
         foreach (var orb in orbs)
         {
+            if (bestPotion && !orb.Potion) continue;
             if (_carried.Contains(orb.Key)) continue;
             if (_skipped.TryGetValue(orb.Key, out var until) && until > _clock) continue;
             var fromOwner = Flat(orb.Position - owner).Length();
             if (fromOwner < MinOrbDistance || fromOwner > SearchRadius) continue;
             var d = Vector3.Distance(from, orb.Position);
-            if (d < bestDistance)
+            if (d < bestDistance || (orb.Potion && !bestPotion))
             {
                 bestDistance = d;
                 best = orb.Key;
+                bestPotion = orb.Potion;
             }
         }
 

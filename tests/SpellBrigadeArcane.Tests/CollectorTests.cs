@@ -276,3 +276,82 @@ public class SeventhTierTests
         Assert.Equal(6, levels[ArcaneId.Collector]);
     }
 }
+
+public class BirdReturnNowTests
+{
+    [Fact]
+    public void ReturnNow_OnlyWhenFetchingWithSomething()
+    {
+        var brain = new SpellBrigadeArcane.Core.BirdBrain(System.Numerics.Vector3.Zero);
+        brain.ReturnNow();
+        Xunit.Assert.Equal(SpellBrigadeArcane.Core.BirdState.Idle, brain.State);
+    }
+}
+
+public class BirdPotionFirstTests
+{
+    [Fact]
+    public void PotionTurningUp_TakesOverFromAnOrb()
+    {
+        var brain = new SpellBrigadeArcane.Core.BirdBrain(new System.Numerics.Vector3(0f, 3f, 0f));
+        var owner = System.Numerics.Vector3.Zero;
+        var orb = new SpellBrigadeArcane.Core.OrbSpot(1, new System.Numerics.Vector3(6f, 0f, 0f));
+        brain.Tick(0.02f, owner, new[] { orb });
+        Xunit.Assert.Equal(SpellBrigadeArcane.Core.BirdState.Fetching, brain.State);
+        Xunit.Assert.Equal(1, brain.Target);
+        var potion = new SpellBrigadeArcane.Core.OrbSpot(2, new System.Numerics.Vector3(-15f, 0f, 0f), Potion: true);
+        brain.Tick(0.02f, owner, new[] { orb, potion });
+        Xunit.Assert.Equal(2, brain.Target);
+    }
+
+    [Fact]
+    public void Idle_PicksAFarPotionOverANearOrb()
+    {
+        var brain = new SpellBrigadeArcane.Core.BirdBrain(new System.Numerics.Vector3(0f, 3f, 0f));
+        var orb = new SpellBrigadeArcane.Core.OrbSpot(1, new System.Numerics.Vector3(5f, 0f, 0f));
+        var potion = new SpellBrigadeArcane.Core.OrbSpot(2, new System.Numerics.Vector3(0f, 0f, 18f), Potion: true);
+        brain.Tick(0.02f, System.Numerics.Vector3.Zero, new[] { orb, potion });
+        Xunit.Assert.Equal(2, brain.Target);
+    }
+}
+
+public class BirdDiveWhileFetchingTests
+{
+    [Fact]
+    public void EmptyHandedFetchingBird_CanDive()
+    {
+        var brain = new SpellBrigadeArcane.Core.BirdBrain(new System.Numerics.Vector3(0f, 3f, 0f));
+        var orb = new SpellBrigadeArcane.Core.OrbSpot(1, new System.Numerics.Vector3(8f, 0f, 0f));
+        brain.Tick(0.02f, System.Numerics.Vector3.Zero, new[] { orb });
+        Xunit.Assert.Equal(SpellBrigadeArcane.Core.BirdState.Fetching, brain.State);
+        Xunit.Assert.True(brain.Dive(new System.Numerics.Vector3(-10f, 0f, 0f)));
+        Xunit.Assert.Equal(SpellBrigadeArcane.Core.BirdState.Diving, brain.State);
+    }
+}
+
+public class BirdFarDiveTests
+{
+    [Theory]
+    [InlineData(18f, 0f)]
+    [InlineData(0f, 20f)]
+    [InlineData(-15f, 12f)]
+    public void DiveFromAFarOrb_Strikes(float orbX, float orbZ)
+    {
+        var owner = System.Numerics.Vector3.Zero;
+        var brain = new SpellBrigadeArcane.Core.BirdBrain(new System.Numerics.Vector3(0f, 3f, 0f));
+        var orb = new SpellBrigadeArcane.Core.OrbSpot(1, new System.Numerics.Vector3(orbX, 0f, orbZ));
+        // fly out towards the orb at full speed, then dive at an elite on the other side
+        for (var i = 0; i < 400 && brain.State == SpellBrigadeArcane.Core.BirdState.Fetching || i < 1; i++)
+        {
+            brain.Tick(0.02f, owner, new[] { orb });
+            if (System.Numerics.Vector3.Distance(brain.Position, orb.Position) < 5f) break;
+        }
+
+        var elite = new System.Numerics.Vector3(-orbX * 0.6f - 10f, 0f, -orbZ * 0.6f);
+        Xunit.Assert.True(brain.Dive(elite));
+        var struck = false;
+        for (var i = 0; i < 600 && !struck && brain.State == SpellBrigadeArcane.Core.BirdState.Diving; i++)
+            struck = brain.Tick(0.02f, owner, System.Array.Empty<SpellBrigadeArcane.Core.OrbSpot>()).Struck;
+        Xunit.Assert.True(struck, $"state {brain.State}");
+    }
+}

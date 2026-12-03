@@ -68,6 +68,8 @@ internal static class Frenzy
             // the last 2 s it blinks, so the end doesn't come out of nowhere
             var left = _until - now;
             _aura.SetActive(left > 2f || Mathf.Repeat(left * 4f, 1f) > 0.35f);
+            // r22: the ground circle alone didn't read while running; a small gold sparkle every 1.2 s rides along
+            // r23: the sparkle burst rendered as a flat yellow blob over the wizard; dropped, the bigger circle reads alone
         }
     }
 

@@ -61,7 +61,7 @@ internal static class TierSevenHook
         _bloodthirst = MissionBonuses.BloodthirstActive;
         _taskmaster = Taskmaster.WantsHits;
         var wanted = identity != null && _errors < MaxErrors &&
-                     (_minionPercent > 0f || _bloodthirst || _taskmaster || BirdMark.Any || CoopSync.AnyMinion);
+                     (_minionPercent > 0f || _bloodthirst || _taskmaster || BirdMark.Any || CoopSync.AnyMinion || TaskUpgrades.StoneNow > 0);
         if (!wanted)
         {
             if (_active) EndMission();
@@ -206,6 +206,18 @@ internal static class TierSevenHook
     /// <summary>After every enemy TakeDamage on this PC: on a kill, Bloodthirst's stack. Never throws.</summary>
     private static void Postfix(EnemyHealthContainer __instance)
     {
+        // r24: a stoned enemy killed by this hit drops its stone skin now, not on the next frame after its death effect
+        if (TaskUpgrades.StoneNow > 0)
+        {
+            try
+            {
+                if (__instance != null && __instance.IsHealthZero()) TaskUpgrades.ReleaseDeadStone();
+            }
+            catch
+            {
+                // never break the game's damage call
+            }
+        }
 
         var target = _pendingTarget;
         _pendingTarget = null;
@@ -264,13 +276,12 @@ internal static class TierSevenHook
     /// <summary>The owner's summons and current turret (twice a second), and drops the stacks of the ones that are gone.</summary>
     private static void RefreshMinions()
     {
-        ModLog.StepOnce("tier7-find", "TierSeven: first FindObjectsOfType for summons and turrets");
+        ModLog.StepOnce("tier7-find", "TierSeven: first read of the summon and turret lists");
         SummonSpots.Clear();
         Minions.Clear();
         _turretId = 0;
-        foreach (var obj in Object.FindObjectsOfType(Il2CppType.Of<Summon>()))
+        foreach (var summon in Spawned.Summons.Live())
         {
-            var summon = obj.TryCast<Summon>();
             if (summon == null || summon.OwnerClientId != _localClientId) continue;
             var id = summon.GetInstanceID();
             var p = summon.transform.position;
@@ -278,9 +289,8 @@ internal static class TierSevenHook
             Minions[id] = summon.transform;
         }
 
-        foreach (var obj in Object.FindObjectsOfType(Il2CppType.Of<TurretSpell>()))
+        foreach (var spell in Spawned.TurretSpells.Live())
         {
-            var spell = obj.TryCast<TurretSpell>();
             if (spell == null || !spell.IsOwner) continue;
             var turret = spell.GetCurrentTurret();
             if (turret == null) continue;

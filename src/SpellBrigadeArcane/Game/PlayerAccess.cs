@@ -14,15 +14,30 @@ internal static class PlayerAccess
     /// <summary>The local player's identity in a mission (a new one every level; the lobby has none), or null.</summary>
     public static GameplayPlayerIdentity? LocalIdentity()
     {
-        var found = Object.FindObjectsOfType(Il2CppType.Of<GameplayPlayerIdentity>());
-        if (found == null) return null;
-        foreach (var obj in found)
+        // perf: the game's player manager knows its players; no whole-level search
+        var identities = Identities();
+        if (identities == null) return null;
+        for (var i = 0; i < identities.Count; i++)
         {
-            var identity = obj?.TryCast<GameplayPlayerIdentity>();
+            var identity = identities[i];
             if (identity != null && identity.IsOwner) return identity;
         }
 
         return null;
+    }
+
+    /// <summary>Every player's identity in this mission (the game's own list), or null outside a mission.</summary>
+    public static Il2CppSystem.Collections.Generic.List<GameplayPlayerIdentity>? Identities()
+    {
+        try
+        {
+            var manager = GameplayPlayerManager.Instance;
+            return manager == null ? null : manager.Identities;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>

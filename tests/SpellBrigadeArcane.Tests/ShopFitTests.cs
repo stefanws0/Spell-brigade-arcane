@@ -56,3 +56,25 @@ public class GuardPoseTests
         Assert.True(mid.Squash.Y < 0.9f && mid.Squash.X > 1f);
     }
 }
+
+public class ShopFitBothEdgesTests
+{
+    [Fact]
+    public void OffTheLeft_IsMovedOnScreenAndShrunk()
+    {
+        // r25 at 1440x900: grid -260..850, text at 919
+        var (scale, left) = ShopFit.Fit(-260f, 850f, 919f, 28.8f);
+        Assert.Equal(28.8f, left, 2);
+        var right = left + (850f + 260f) * scale;
+        Assert.True(right < 919f);
+        Assert.True(scale > 0.7f && scale < 0.85f);
+    }
+
+    [Fact]
+    public void AlreadyFits_StaysPut()
+    {
+        var (scale, left) = ShopFit.Fit(65f, 1200f, 1260f, 37f);
+        Assert.Equal(1f, scale);
+        Assert.Equal(65f, left);
+    }
+}

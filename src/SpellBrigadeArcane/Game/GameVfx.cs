@@ -42,7 +42,8 @@ internal static class GameVfx
         var parts = path.Split('/');
         if (!Roots.TryGetValue(parts[0], out var root) || root == null || root.WasCollected)
         {
-            if (Time.realtimeSinceStartup - _indexedAt > 10f) Index();
+            // perf: FindObjectsOfTypeAll is very slow; re-index only for a path not already known to be missing
+            if (!Missing.Contains(path) && Time.realtimeSinceStartup - _indexedAt > 10f) Index();
             if (!Roots.TryGetValue(parts[0], out root) || root == null)
             {
                 if (Missing.Add(path)) ModLog.Info($"Taskmaster: game effect {path} isn't loaded; using the plain look.");
@@ -54,6 +55,18 @@ internal static class GameVfx
         for (var i = 1; i < parts.Length && t != null; i++) t = t.Find(parts[i]);
         if (t == null && Missing.Add(path)) ModLog.Info($"Taskmaster: game effect {path} has no such part.");
         return t == null ? null : t.gameObject;
+    }
+
+    /// <summary>
+    /// Indexes the game's loaded effect prefabs at mission start (once a session), so the slow search (100+ ms) doesn't
+    /// land in the middle of the first objective.
+    /// </summary>
+    public static void Prewarm()
+    {
+        if (Roots.Count > 0) return;
+        var start = Time.realtimeSinceStartup;
+        Index();
+        ModLog.Info(FormattableString.Invariant($"Taskmaster: indexed {Roots.Count} game effect prefab(s) at mission start ({(Time.realtimeSinceStartup - start) * 1000f:0} ms)."));
     }
 
     private static void Index()

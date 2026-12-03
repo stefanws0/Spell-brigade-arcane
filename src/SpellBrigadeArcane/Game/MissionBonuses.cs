@@ -134,6 +134,7 @@ internal static class MissionBonuses
         _appliedId = identity.GetInstanceID(); // set before sending anything: never send twice in one mission
         ModLog.Step($"MissionBonuses: giving the sixth tier's bonuses (wizard {identity.GetInstanceID()})");
 
+
         if (cursed)
         {
             ModLog.Info("MissionBonuses: the no-Enchantments curse is on, so like the game's enchantments the sixth tier gives nothing this mission.");
@@ -179,6 +180,15 @@ internal static class MissionBonuses
         {
             _verifyAt = now + VerifyDelay;
             PlayerAccess.SendCharacterModifiers(modifiers);
+        }
+
+        try
+        {
+            if (Taskmaster.ProgressPercent > 0f || Taskmaster.Mastery) GameVfx.Prewarm(); // perf: not mid-objective
+        }
+        catch (Exception ex)
+        {
+            ModLog.WarnOnce("vfx-prewarm", $"Taskmaster: effect prewarm failed ({ex.GetType().Name}); indexing on first use instead.");
         }
 
         return true;

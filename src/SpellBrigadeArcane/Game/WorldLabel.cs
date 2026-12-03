@@ -16,6 +16,8 @@ internal sealed class WorldLabel
         _text = text;
     }
 
+    private static TMP_FontAsset? _font;
+
     public static WorldLabel? Create(string name, Color color)
     {
         try
@@ -23,11 +25,17 @@ internal sealed class WorldLabel
             var root = new GameObject(name);
             var text = root.AddComponent<TextMeshPro>();
             // a TextMeshPro made from code has no font in this game: borrow the game's own
-            var sample = Object.FindObjectOfType<TMP_Text>();
-            if (sample != null && sample.font != null)
+            // perf: search once for the game's font, then reuse it
+            if (_font == null || _font.WasCollected || !_font)
             {
-                text.font = sample.font;
-                ModLog.InfoOnce("world-label-font", $"WorldLabel: using the game's font '{sample.font.name}'.");
+                var sample = Object.FindObjectOfType<TMP_Text>();
+                _font = sample == null ? null : sample.font;
+            }
+
+            if (_font != null)
+            {
+                text.font = _font;
+                ModLog.InfoOnce("world-label-font", $"WorldLabel: using the game's font '{_font.name}'.");
             }
             else
             {
