@@ -790,10 +790,11 @@ internal static class TaskmasterSelfTest
         Check(TaskUpgrades.Waves > waves, $"smashing a statue sent a stone wave ({TaskUpgrades.Waves})");
         Check(TaskUpgrades.StoneNow > 0, $"enemies near it turned to stone ({TaskUpgrades.StoneNow} now, {TaskUpgrades.Stoned} total)");
         var frozen = 0;
+        var stoned = new System.Collections.Generic.List<Enemy>();
         foreach (var c in crabs)
         {
             var f = c == null ? null : c.GetComponentInChildren<FreezeStateHandler>();
-            if (f != null && f.IsFrozen) frozen++;
+            if (f != null && f.IsFrozen) { frozen++; stoned.Add(c!); }
         }
 
         Check(frozen > 0, $"the game sees them as frozen ({frozen} of {crabs.Count})");
@@ -804,7 +805,8 @@ internal static class TaskmasterSelfTest
         // r32: the crabs animate by vertex animation (VertexAnimationSpeedHandler), a frame rate in their renderers' blocks
         int animated = 0, still = 0;
         var block = new MaterialPropertyBlock();
-        foreach (var c in crabs)
+        // r33: only the crabs the wave stoned; one the wave missed can stand still on its own
+        foreach (var c in stoned)
         {
             if (c == null || c.WasCollected) continue;
             foreach (var v in c.GetComponentsInChildren<VertexAnimationSpeedHandler>(false))
