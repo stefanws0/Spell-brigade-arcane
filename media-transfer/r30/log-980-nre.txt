@@ -347,6 +347,104 @@ SpellBrigadeArcane                        0.0727           0.0000        4.19%  
   SpellBrigadeArcane           update ArcaneRunner.Update                                             0.0724 ms/frame       1.0 calls/frame  longest  150.73 ms      0.84 KB/frame  game heap    369.6 KB/s  slow   11.4/min
   SpellBrigadeArcane           update ArcaneRunner.LateUpdate                                         0.0003 ms/frame       1.0 calls/frame  longest    0.11 ms      0.09 KB/frame  game heap      0.0 KB/s  slow    0.0/min
 
-=================== Unity Player.log (AppData/LocalLow/BoltBlasterGames/TheSpellBrigade/Player.log, written 01:52, this run): NRE stacks ===================
-4 NullReferenceException entries, in file order; these carry the stacks LogOutput.log lacks.
---- Player.log lines 296-392 ---
+=================== Unity player log of this run: NRE stacks ===================
+File: AppData/LocalLow/BoltBlasterGames/TheSpellBrigade/Player-prev.log (written 01:52; the next game start at 01:53 rotated it from Player.log).
+4 NullReferenceException entries, in file order: 2x PushObjectiveManager.HideSpawnedPushables (from EndObjectiveSequence), then FrenzyMarker.Awake (inside Object.Instantiate) and FrenzyMarker.OnDestroy.
+FrenzyMarker does not appear in the Arcane mod's source (grep over src/*.cs: no hit).
+--- lines 296-391 ---
+Unloading 371 unused Assets to reduce memory usage. Loaded Objects now: 279608.
+Total: 75.513000 ms (FindLiveObjects: 10.045200 ms CreateObjectMapping: 8.270900 ms MarkObjects: 54.848100 ms  DeleteObjects: 2.348600 ms)
+
+12/03/2026 01:49:13 LogEOSRTC(Warning): TickTracker Ticks have been delayed. TimePeriod=[10.001325s] TickIntervalThreshold=[40ms] MaxTickInterval=[376ms] MaxExecutionTime=[1ms] TicksCount=[4582] ExpectedTicksCount=[4582]
+12/03/2026 01:49:23 LogEOSRTC(Warning): TickTracker Ticks have been delayed. TimePeriod=[10.000952s] TickIntervalThreshold=[40ms] MaxTickInterval=[78ms] MaxExecutionTime=[1ms] TicksCount=[5290] ExpectedTicksCount=[5290]
+12/03/2026 01:49:43 LogEOSRTC(Warning): TickTracker Ticks have been delayed. TimePeriod=[10.000594s] TickIntervalThreshold=[40ms] MaxTickInterval=[42ms] MaxExecutionTime=[1ms] TicksCount=[5537] ExpectedTicksCount=[5537]
+12/03/2026 01:49:53 LogEOSRTC(Warning): TickTracker Ticks have been delayed. TimePeriod=[10.000064s] TickIntervalThreshold=[40ms] MaxTickInterval=[49ms] MaxExecutionTime=[1ms] TicksCount=[6080] ExpectedTicksCount=[6080]
+Uploading Crash Report
+InvalidOperationException: No available candidates found around position in the grid.
+UnityEngine.Logger:LogException(Exception, Object)
+UnityEngine.Debug:LogException(Exception)
+MapPositionProvider:GetRandomPosition(Vector3, Single, Single)
+
+Uploading Crash Report
+NullReferenceException: Object reference not set to an instance of an object.
+  at PushObjectiveManager.HideSpawnedPushables (System.Boolean isSuccessful) [0x00000] in <00000000000000000000000000000000>:0 
+  at PushObjectiveManager+<EndObjectiveSequence>d__72.MoveNext () [0x00000] in <00000000000000000000000000000000>:0 
+  at UnityEngine.SetupCoroutine.InvokeMoveNext (System.Collections.IEnumerator enumerator, System.IntPtr returnValueAddress) [0x00000] in <00000000000000000000000000000000>:0 
+
+NullReferenceException: Object reference not set to an instance of an object.
+  at PushObjectiveManager.HideSpawnedPushables (System.Boolean isSuccessful) [0x00000] in <00000000000000000000000000000000>:0 
+  at PushObjectiveManager+<EndObjectiveSequence>d__72.MoveNext () [0x00000] in <00000000000000000000000000000000>:0 
+  at UnityEngine.SetupCoroutine.InvokeMoveNext (System.Collections.IEnumerator enumerator, System.IntPtr returnValueAddress) [0x00000] in <00000000000000000000000000000000>:0 
+
+InvalidOperationException: No available candidates found around position in the grid.
+UnityEngine.Logger:LogException(Exception, Object)
+UnityEngine.Debug:LogException(Exception)
+MapPositionProvider:GetRandomPosition(Vector3, Single, Single)
+
+Failed to create agent because it is not close enough to the NavMesh
+UnityEngine.Object:Instantiate(Object, Vector3, Quaternion)
+UnityEngine.Object:Instantiate(T, Vector3, Quaternion)
+EnemyNavigationController:OnNetworkSpawn()
+
+[ line -405877080]
+
+Failed to create agent because it is not close enough to the NavMesh
+UnityEngine.Object:Instantiate(Object, Vector3, Quaternion)
+UnityEngine.Object:Instantiate(T, Vector3, Quaternion)
+EnemyNavigationController:OnNetworkSpawn()
+
+[ line -405877080]
+
+Failed to create agent because it is not close enough to the NavMesh
+UnityEngine.Object:Instantiate(Object, Vector3, Quaternion)
+UnityEngine.Object:Instantiate(T, Vector3, Quaternion)
+EnemyNavigationController:OnNetworkSpawn()
+
+[ line -405877080]
+
+Failed to create agent because it is not close enough to the NavMesh
+EnemyNavigationController:StartMoving()
+FreezeStateHandler:RemoveFreezeStack(Object)
+
+[ line -405875608]
+
+Failed to create agent because it is not close enough to the NavMesh
+EnemyNavigationController:StartMoving()
+FreezeStateHandler:RemoveFreezeStack(Object)
+
+[ line -405875608]
+
+Failed to create agent because it is not close enough to the NavMesh
+EnemyNavigationController:StartMoving()
+FreezeStateHandler:RemoveFreezeStack(Object)
+
+[ line -405875608]
+
+12/03/2026 01:51:23 LogEOSRTC(Warning): TickTracker Ticks have been delayed. TimePeriod=[10.001231s] TickIntervalThreshold=[40ms] MaxTickInterval=[53ms] MaxExecutionTime=[1ms] TicksCount=[5838] ExpectedTicksCount=[5838]
+Failed to create agent because it is not close enough to the NavMesh
+UnityEngine.Object:Instantiate(Object, Vector3, Quaternion)
+UnityEngine.Object:Instantiate(T, Vector3, Quaternion)
+EnemyNavigationController:OnNetworkSpawn()
+
+[ line -405876872]
+
+Uploading Crash Report
+NullReferenceException: Object reference not set to an instance of an object.
+  at FrenzyMarker.Awake () [0x00000] in <00000000000000000000000000000000>:0 
+  at UnityEngine.Object.Instantiate (UnityEngine.Object original, UnityEngine.Transform parent, System.Boolean instantiateInWorldSpace) [0x00000] in <00000000000000000000000000000000>:0 
+  at UnityEngine.Object.Instantiate[T] (T original, UnityEngine.Transform parent, System.Boolean worldPositionStays) [0x00000] in <00000000000000000000000000000000>:0 
+UnityEngine.Object:Instantiate(Object, Transform, Boolean)
+UnityEngine.Object:Instantiate(T, Transform, Boolean)
+
+Uploading Crash Report
+NullReferenceException: Object reference not set to an instance of an object.
+  at FrenzyMarker.OnDestroy () [0x00000] in <00000000000000000000000000000000>:0 
+
+12/03/2026 01:52:28 LogEOSRTC(Info): [Core] Shutting down LibRTC...
+Uploading Crash Report
+Uploading Crash Report
+[Physics::Module] Cleanup current backned.
+[Physics::Module] Id: 0xf2b8ea05
+Input System module state changed to: ShutdownInProgress.
+Input System polling thread exited.
+Input System module state changed to: Shutdown.
