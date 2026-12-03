@@ -13,6 +13,9 @@ internal static class HeapTrace
 {
     private static readonly string[] Names = { "shop","bonuses","coop","belt","longshot","collector","gamble","taskmaster","tier7","belthud","hotkeys", "(in taskmaster) taskfx", "(in taskmaster) frenzy", "(in taskmaster) objective", "(in collector) birdmark", "(in collector) orbs" };
     private static readonly long[] Bytes = new long[Names.Length];
+    private static readonly int[] Slow = new int[Names.Length];
+    private static readonly double[] Worst = new double[Names.Length];
+    private static long _tick;
     private static float _since = -1f;
     private static bool _on, _checked, _broken;
 
@@ -29,6 +32,7 @@ internal static class HeapTrace
         if (!_on || _broken) return 0;
         if (_since < 0f) _since = now;
         else if (now - _since >= 30f) Report(now);
+        _tick = System.Diagnostics.Stopwatch.GetTimestamp();
         return Heap();
     }
 
@@ -38,7 +42,16 @@ internal static class HeapTrace
         if (!_on || _broken) return 0;
         var now = Heap();
         if (now > before) Bytes[part] += now - before;
-        return now;
+        if (part < 11) // the top-level parts are timed back to back; over 2 ms counts as slow
+        {
+            var tick = System.Diagnostics.Stopwatch.GetTimestamp();
+            var ms = (tick - _tick) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            _tick = tick;
+            if (ms > 2.0) Slow[part]++;
+            if (ms > Worst[part]) Worst[part] = ms;
+        }
+
+        return Heap();
     }
 
     /// <summary>The heap now when tracing, else 0 (for a part inside another part).</summary>
@@ -70,7 +83,10 @@ internal static class HeapTrace
         {
             total += Bytes[i];
             sb.Append(' ').Append(Names[i]).Append('=').Append((Bytes[i] / 1024.0 / seconds).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+            if (Slow[i] > 0) sb.Append(" (slow ").Append(Slow[i]).Append("x, worst ").Append(Worst[i].ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)).Append(" ms)");
             Bytes[i] = 0;
+            Slow[i] = 0;
+            Worst[i] = 0;
         }
 
         sb.Append(" | total ").Append((total / 1048576.0 / seconds).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append(" MB/s");

@@ -2,6 +2,7 @@
 
 ## 0.7.1
 
+- Performance: the Collector bird's wing flap no longer copies its whole mesh onto the game's heap every frame (that filled about 30 MB/s and made the game's garbage collector run far more often). Its glow tint is only set when it changes.
 - Performance: no more whole-level searches during a run (they cost a dropped frame on slower hosts). Summons, turrets and health potions are tracked as the game spawns them, players come from the game's own player list, and the Enchantments screen is only looked for in the hub.
 - Enchantments screen: on smaller or narrower screens the seventh column no longer runs under the details text. The grid shrinks just enough to fit, and refits when the window size changes.
 - Crab goalkeepers: the kick now lands when the crab reaches the core (it used to fly off before the crab got there). The crabs scuttle out in little hops, crouch and lunge into the kick, scuttle back, and shuffle sideways while they wait. The gold kick burst is smaller and sits between crab and core.

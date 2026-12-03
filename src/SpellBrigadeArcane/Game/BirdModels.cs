@@ -3,6 +3,8 @@ namespace SpellBrigadeArcane.Game;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using SpellBrigadeArcane.Core;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -28,15 +30,39 @@ internal static class BirdModels
     {
         var m = _current;
         if (m == null) return;
-        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
-        if (m.HasProperty("_Color")) m.SetColor("_Color", color);
-        if (m.HasProperty("_DarkColor")) m.SetColor("_DarkColor", _originalDark * color); // the game's shader shades with this too
-        if (m.HasProperty("_EmissionColor"))
+        // perf: called every frame; skip when nothing visible changed, and use property ids (a string name is copied
+        // onto the game's heap on every call)
+        if (m.Pointer == _tintedPtr && Close(color, _tintedColor) && Close(glow, _tintedGlow)) return;
+        if (m.Pointer != _tintedPtr) _emissionOn = false; // a new bird's material
+        _tintedPtr = m.Pointer;
+        _tintedColor = color;
+        _tintedGlow = glow;
+        if (_baseColorId == 0)
         {
-            m.EnableKeyword("_EMISSION");
-            m.SetColor("_EmissionColor", glow);
+            _baseColorId = Shader.PropertyToID("_BaseColor");
+            _colorId = Shader.PropertyToID("_Color");
+            _darkColorId = Shader.PropertyToID("_DarkColor");
+            _emissionColorId = Shader.PropertyToID("_EmissionColor");
+        }
+
+        if (m.HasProperty(_baseColorId)) m.SetColor(_baseColorId, color);
+        if (m.HasProperty(_colorId)) m.SetColor(_colorId, color);
+        if (m.HasProperty(_darkColorId)) m.SetColor(_darkColorId, _originalDark * color); // the game's shader shades with this too
+        if (m.HasProperty(_emissionColorId))
+        {
+            if (!_emissionOn) m.EnableKeyword("_EMISSION");
+            _emissionOn = true;
+            m.SetColor(_emissionColorId, glow);
         }
     }
+
+    private static IntPtr _tintedPtr;
+    private static Color _tintedColor, _tintedGlow;
+    private static int _baseColorId, _colorId, _darkColorId, _emissionColorId;
+    private static bool _emissionOn;
+
+    private static bool Close(Color a, Color b) =>
+        Math.Abs(a.r - b.r) < 0.004f && Math.Abs(a.g - b.g) < 0.004f && Math.Abs(a.b - b.b) < 0.004f && Math.Abs(a.a - b.a) < 0.004f;
 
     /// <summary>A model's wing bender plus reusable buffers, so a flap allocates nothing but Unity's own copy.</summary>
     private sealed class Flapper
@@ -47,16 +73,18 @@ internal static class BirdModels
             Flap = flap;
             Vertices = new System.Numerics.Vector3[count];
             Normals = hasNormals ? new System.Numerics.Vector3[count] : Array.Empty<System.Numerics.Vector3>();
-            UnityVertices = new Vector3[count];
-            UnityNormals = hasNormals ? new Vector3[count] : Array.Empty<Vector3>();
+            // perf: kept on the game's heap; a managed Vector3[] handed to Mesh.vertices was copied into a fresh game
+            // array every frame (two of those per flap filled ~30 MB/s of the game's heap)
+            UnityVertices = new Il2CppStructArray<Vector3>(count);
+            UnityNormals = new Il2CppStructArray<Vector3>(hasNormals ? count : 0);
         }
 
         public Mesh Mesh { get; }
         public WingFlap Flap { get; }
         public System.Numerics.Vector3[] Vertices { get; }
         public System.Numerics.Vector3[] Normals { get; }
-        public Vector3[] UnityVertices { get; }
-        public Vector3[] UnityNormals { get; }
+        public Il2CppStructArray<Vector3> UnityVertices { get; }
+        public Il2CppStructArray<Vector3> UnityNormals { get; }
     }
 
     /// <summary>Bends the wings of a stage's model (the one <see cref="Make"/> returned) to an angle; positive lifts them.</summary>
@@ -64,11 +92,11 @@ internal static class BirdModels
     {
         if (!Flappers.TryGetValue(stage, out var f) || f.Mesh == null) return;
         f.Flap.Apply(degrees, f.Vertices, f.Normals);
-        for (var i = 0; i < f.Vertices.Length; i++) f.UnityVertices[i] = new Vector3(f.Vertices[i].X, f.Vertices[i].Y, f.Vertices[i].Z);
+        MemoryMarshal.Cast<System.Numerics.Vector3, Vector3>(f.Vertices).CopyTo(f.UnityVertices.AsSpan());
         f.Mesh.vertices = f.UnityVertices;
         if (f.Normals.Length > 0)
         {
-            for (var i = 0; i < f.Normals.Length; i++) f.UnityNormals[i] = new Vector3(f.Normals[i].X, f.Normals[i].Y, f.Normals[i].Z);
+            MemoryMarshal.Cast<System.Numerics.Vector3, Vector3>(f.Normals).CopyTo(f.UnityNormals.AsSpan());
             f.Mesh.normals = f.UnityNormals;
         }
     }
