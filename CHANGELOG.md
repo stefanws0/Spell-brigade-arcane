@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.3
+
+- Changelog wording cleaned up. No code changes.
+
 ## 0.7.2
 
 - Performance: the Collector bird's wing flap no longer copies its whole mesh onto the game's heap every frame (that filled about 30 MB/s and made the game's garbage collector run far more often). Its glow tint is only set when it changes.
@@ -15,7 +19,7 @@
 - Co-op step 1 (not yet tested with two players). Why: the game runs every player's spells on every PC and only the host's copy really damages enemies; objectives run on the host. So a joined player's Long Shot, Minionmancer, Speed/Range levels and Taskmaster did nothing real.
 - CoopSync (one Netcode named message "SpellBrigadeArcane.Run", client to host): a joined player tells the host this mission's Long Shot, Minionmancer %, per-spell Speed/Range and Taskmaster (levels and Mastery). A host without the mod never sees it.
 - On the host: Long Shot scales that player's hits from their own wizard's position; Minionmancer levels scale their Summon and Turret hits; their Speed and Range go on the host's copy of their spells.
-- Taskmaster for a friend's pick (Stefan, 2 Dec): the host runs the objective upgrades when ANY player has the Mastery, uses the highest level bonus, counts that player's hits (Hunt levels, Clean paint) like the owner's, and "owner nearby" checks (Capture, Collect) use their wizard when the host has no Taskmaster. The upgrades' extra visuals are still drawn on the host's PC only.
+- Taskmaster for a friend's pick: the host runs the objective upgrades when ANY player has the Mastery, uses the highest level bonus, counts that player's hits (Hunt levels, Clean paint) like the owner's, and "owner nearby" checks (Capture, Collect) use their wizard when the host has no Taskmaster. The upgrades' extra visuals are still drawn on the host's PC only.
 - Still on the player's own PC only: Bloodthirst stacks and Magpie's sure crits (popup only for a joined player).
 
 ## 0.7.0
