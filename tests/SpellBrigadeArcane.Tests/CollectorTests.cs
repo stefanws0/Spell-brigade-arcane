@@ -287,3 +287,30 @@ public class BirdReturnNowTests
         Xunit.Assert.Equal(SpellBrigadeArcane.Core.BirdState.Idle, brain.State);
     }
 }
+
+public class BirdPotionFirstTests
+{
+    [Fact]
+    public void PotionTurningUp_TakesOverFromAnOrb()
+    {
+        var brain = new SpellBrigadeArcane.Core.BirdBrain(new System.Numerics.Vector3(0f, 3f, 0f));
+        var owner = System.Numerics.Vector3.Zero;
+        var orb = new SpellBrigadeArcane.Core.OrbSpot(1, new System.Numerics.Vector3(6f, 0f, 0f));
+        brain.Tick(0.02f, owner, new[] { orb });
+        Xunit.Assert.Equal(SpellBrigadeArcane.Core.BirdState.Fetching, brain.State);
+        Xunit.Assert.Equal(1, brain.Target);
+        var potion = new SpellBrigadeArcane.Core.OrbSpot(2, new System.Numerics.Vector3(-15f, 0f, 0f), Potion: true);
+        brain.Tick(0.02f, owner, new[] { orb, potion });
+        Xunit.Assert.Equal(2, brain.Target);
+    }
+
+    [Fact]
+    public void Idle_PicksAFarPotionOverANearOrb()
+    {
+        var brain = new SpellBrigadeArcane.Core.BirdBrain(new System.Numerics.Vector3(0f, 3f, 0f));
+        var orb = new SpellBrigadeArcane.Core.OrbSpot(1, new System.Numerics.Vector3(5f, 0f, 0f));
+        var potion = new SpellBrigadeArcane.Core.OrbSpot(2, new System.Numerics.Vector3(0f, 0f, 18f), Potion: true);
+        brain.Tick(0.02f, System.Numerics.Vector3.Zero, new[] { orb, potion });
+        Xunit.Assert.Equal(2, brain.Target);
+    }
+}

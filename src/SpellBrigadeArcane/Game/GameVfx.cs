@@ -57,6 +57,18 @@ internal static class GameVfx
         return t == null ? null : t.gameObject;
     }
 
+    /// <summary>
+    /// Indexes the game's loaded effect prefabs at mission start (once a session), so the slow search (100+ ms) doesn't
+    /// land in the middle of the first objective.
+    /// </summary>
+    public static void Prewarm()
+    {
+        if (Roots.Count > 0) return;
+        var start = Time.realtimeSinceStartup;
+        Index();
+        ModLog.Info(FormattableString.Invariant($"Taskmaster: indexed {Roots.Count} game effect prefab(s) at mission start ({(Time.realtimeSinceStartup - start) * 1000f:0} ms)."));
+    }
+
     private static void Index()
     {
         _indexedAt = Time.realtimeSinceStartup;

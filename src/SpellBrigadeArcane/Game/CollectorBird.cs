@@ -269,7 +269,7 @@ internal static class CollectorBird
             if (potion == null || potion.WasCollected || !potion.isActiveAndEnabled || potion.hasBeenPickedUp) continue;
             var key = potion.GetInstanceID();
             PotionsByKey[key] = potion;
-            if (carried == null || !carried.Contains(key)) Spots.Add(new OrbSpot(key, ToNumerics(potion.GetPosition())));
+            if (carried == null || !carried.Contains(key)) Spots.Add(new OrbSpot(key, ToNumerics(potion.GetPosition()), Potion: true));
         }
     }
 
