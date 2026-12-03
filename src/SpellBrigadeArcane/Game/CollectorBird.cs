@@ -149,7 +149,16 @@ internal static class CollectorBird
             else ModLog.Info("Collector: the dive struck, but its target was gone or dead.");
             _dive = null;
         }
-        else if (brain.State != BirdState.Diving) _dive = null;
+        else if (brain.State != BirdState.Diving && _dive != null)
+        {
+            var (enemy, _) = _dive.Value;
+            var gap = enemy == null || enemy.WasCollected ? -1f : Vector3.Distance(ToUnity(brain.Position), enemy.transform.position);
+            if (++_diveMisses <= 10)
+                ModLog.Info(FormattableString.Invariant(
+                    $"Collector: a dive ended without a strike (bird {brain.State}, {gap:0.0} m from its target, dt {dt:0.000})."));
+            _dive = null;
+        }
+
         var position = ToUnity(brain.Position);
         _bird.transform.position = position;
         Pose(brain, dt, brain.Carried.Count > 0);
@@ -299,6 +308,8 @@ internal static class CollectorBird
     }
 
     /// <summary>Mastery: every few seconds the bird dives onto the nearest elite or boss and marks it.</summary>
+    private static int _diveMisses;
+
     private static void Dive(BirdBrain brain, Vector3 owner)
     {
         if (_dive != null)

@@ -290,6 +290,10 @@ internal static class TaskmasterSelfTest
 
             // dive: an elite 10 m away gets dive-bombed and marked
             player = Taskmaster.PlayerPosition() ?? player;
+            // r31: counted before the elite exists; the bird now also dives while fetching, so it may mark the elite on its
+            // own while the step still waits, and a later mark on a marked enemy only extends it
+            var made = BirdMark.Made;
+            var dives = CollectorBird.Dives;
             List<Enemy> elites = new();
             foreach (var type in new[] { EnemyType.EliteBuffer, EnemyType.EliteExplodingTick, EnemyType.EliteTeethyWorm, EnemyType.Crablodon })
             {
@@ -302,9 +306,7 @@ internal static class TaskmasterSelfTest
             var health = Health(elite);
             if (!Check(health != null, "the elite has health")) yield break;
             yield return WaitFor(() => (CollectorBird.State == BirdState.Idle || CollectorBird.State == BirdState.Fetching) && CollectorBird.CarriedCount == 0, 10f); // r30: a dive needs an empty-handed bird
-            var made = BirdMark.Made;
-            var dives = CollectorBird.Dives;
-            CollectorBird.DiveNow();
+            if (BirdMark.Made == made) CollectorBird.DiveNow();
             var diver = CollectorBird.BirdTransform;
             if (diver != null) CloseUpFollow(diver, 13f);
             else CloseUpFollow(elite.transform, 13f);
@@ -312,7 +314,7 @@ internal static class TaskmasterSelfTest
             Check(CollectorBird.Dives > dives, "the bird dives at the elite");
             yield return WaitFor(() => CollectorBird.State == BirdState.Diving && CollectorBird.BirdAt != null && Vector3.Distance(CollectorBird.BirdAt.Value, elite.transform.position) < 5f, 4f);
             Capture("collector-dive");
-            yield return WaitFor(() => BirdMark.Made > made, 5f);
+            yield return WaitFor(() => BirdMark.Made > made, 8f);
             CloseUpFollow(elite.transform, 14f);
             yield return 0.25f;
             Capture("collector-mark");

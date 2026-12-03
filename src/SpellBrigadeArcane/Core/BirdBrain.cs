@@ -175,12 +175,16 @@ public sealed class BirdBrain
         Target = null;
         DiveTarget = target;
         _chaseTime = 0f;
+        // r31: from a far orb the plunge can take longer than the orb give-up time; allow for the distance
+        _diveLimit = System.Math.Max(GiveUpSeconds, Vector3.Distance(Position, target) / DiveSpeed * 2.5f + 1.5f);
         State = BirdState.Diving;
         return true;
     }
 
     /// <summary>Where the dive aims (the game layer follows the moving enemy every frame).</summary>
     public Vector3 DiveTarget { get; set; }
+
+    private float _diveLimit = GiveUpSeconds;
 
     /// <summary>The dive hits when this close, at this speed (a fast, steep plunge).</summary>
     public const float StrikeRange = 1.6f;
@@ -218,7 +222,7 @@ public sealed class BirdBrain
                     struck = true;
                     State = BirdState.Idle;
                 }
-                else if (_chaseTime > GiveUpSeconds) State = BirdState.Idle;
+                else if (_chaseTime > _diveLimit) State = BirdState.Idle;
 
                 break;
 
