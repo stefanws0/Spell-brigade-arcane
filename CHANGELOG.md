@@ -2,7 +2,7 @@
 
 ## 0.7.4
 
-- Crab goalkeepers (Taskmaster, Push) calmed down after Stefan's playtest: they wait 15 s after the objective starts, only kick a core while a player is near it (within 12 m), only from 4.5 m outside the zone (was 7), move slower (2.4 s per trip, was 1.6) and wait 3 s between kicks of the same core (was 1.2). The kick is a bit softer to match the shorter reach.
+- Crab goalkeepers (Taskmaster, Push) are calmer: they wait 15 s after the objective starts, only kick a core while a player is near it (within 12 m), only from 4.5 m outside the zone (was 7), move slower (2.4 s per trip, was 1.6) and wait 3 s between kicks of the same core (was 1.2). The kick is a bit softer to match the shorter reach.
 
 ## 0.7.3
 
