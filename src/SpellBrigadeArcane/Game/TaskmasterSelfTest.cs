@@ -84,6 +84,14 @@ internal static class TaskmasterSelfTest
         foreach (var path in new[] { GameVfx.Shockwave, GameVfx.Burst, GameVfx.WindUp, GameVfx.MagicCircle, GameVfx.Lightning, GameVfx.LightningHit, GameVfx.StoneDust })
             Mark($"game effect {path}: {(GameVfx.Find(path) != null ? "found" : "NOT LOADED")}");
         Check(GameVfx.Spawned > 0, $"Taskmaster used the game's own effects ({GameVfx.Spawned} copies this round)");
+        var cues = new[] { CueSound.Frenzy, CueSound.BirdDive, CueSound.BirdMark, CueSound.CrabKick, CueSound.CirclePulse, CueSound.AltarLure, CueSound.MushroomCharm };
+        var heard = 0;
+        foreach (var cue in cues)
+        {
+            Mark($"sound cue {cue}: played {CueSound.Played(cue)}x");
+            if (CueSound.Played(cue) > 0) heard++;
+        }
+        Check(heard >= 4, $"the tier 7 sound cues played ({heard} of {cues.Length} kinds this round)");
     }
 
     private static IEnumerator Setup()

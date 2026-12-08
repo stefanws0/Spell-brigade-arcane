@@ -338,6 +338,7 @@ internal static class CollectorBird
         _dive = target;
         _nextDive = now + CollectorRules.DiveInterval;
         Dives++;
+        CueSound.Play(CueSound.BirdDive, target.Value.Enemy.transform.position, 0.7f);
         if (Dives <= 3) ModLog.Info($"Collector: the bird dives at {target.Value.Enemy.EnemyType}.");
     }
 
