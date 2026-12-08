@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.7
+
+- Collector Mastery: the bird's dive no longer fizzles when its target stands beside a rock or ledge. It used to hang above the enemy until the dive timed out, and no mark was made.
+
 ## 0.7.6
 
 - The Collector and Taskmaster now make sound, borrowed from the game's own effects: the bird's dive and its golden mark, the golden frenzy, a crab goalkeeper's kick, the capture circle's pulse, the altar's lure and a charmed mushroom. New setting CueVolume (0 = silent).

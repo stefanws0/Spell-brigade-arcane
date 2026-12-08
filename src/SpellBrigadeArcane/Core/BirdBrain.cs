@@ -176,6 +176,7 @@ public sealed class BirdBrain
         DiveTarget = target;
         _chaseTime = 0f;
         // r31: from a far orb the plunge can take longer than the orb give-up time; allow for the distance
+        _overheadTime = 0f;
         _diveLimit = System.Math.Max(GiveUpSeconds, Vector3.Distance(Position, target) / DiveSpeed * 2.5f + 1.5f);
         State = BirdState.Diving;
         return true;
@@ -185,6 +186,10 @@ public sealed class BirdBrain
     public Vector3 DiveTarget { get; set; }
 
     private float _diveLimit = GiveUpSeconds;
+
+    /// <summary>How long the bird may hang right above its dive target, unable to come down, before the dive counts.</summary>
+    public const float OverheadStrikeSeconds = 0.5f;
+    private float _overheadTime;
 
     /// <summary>The dive hits when this close, at this speed (a fast, steep plunge).</summary>
     public const float StrikeRange = 1.6f;
@@ -218,9 +223,15 @@ public sealed class BirdBrain
                 var aim = DiveTarget + new Vector3(0f, GrabHeight + 0.6f, 0f);
                 // r32: no speed floor near the target; with one the bird circled an elite 8 m out at speed until it gave up
                 FlyTo(aim, DiveSpeed, dt, Flat(Position - aim).Length() > ApproachDistance * 2f ? Speed : MinSpeed);
-                if (Vector3.Distance(Position, aim) <= StrikeRange || (Flat(Position - aim).Length() <= StrikeRange && Position.Y - aim.Y <= MinClearance + StrikeRange))
+                // Right above the target but held up (a rock or ledge under the bird keeps its ground clearance): after
+                // half a second overhead the dive counts. Without this the bird hovered 5 m over an elite beside a
+                // rock until the dive timed out, and no mark was made.
+                var overhead = Flat(Position - aim).Length() <= StrikeRange;
+                _overheadTime = overhead ? _overheadTime + dt : 0f;
+                if (Vector3.Distance(Position, aim) <= StrikeRange || (overhead && Position.Y - aim.Y <= MinClearance + StrikeRange) || _overheadTime >= OverheadStrikeSeconds)
                 {
                     struck = true;
+                    _overheadTime = 0f;
                     State = BirdState.Idle;
                 }
                 else if (_chaseTime > _diveLimit) State = BirdState.Idle;
