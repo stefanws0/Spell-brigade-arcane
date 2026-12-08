@@ -49,6 +49,7 @@ internal static class BirdMark
         Marks[health.Pointer] = mark;
         Made++;
         var at = enemy.transform.position;
+        CueSound.Play(CueSound.BirdMark, at);
         if (GameVfx.Play(GameVfx.LightningHit, at + Vector3.up * 0.5f, size * 1.2f, 1f, TaskFx.Gold, true) == null)
             TaskFx.Ring(at, 0.4f, size * 1.5f, 0.4f, TaskFx.Gold, 0.25f);
         GameVfx.Play(GameVfx.Burst, at + Vector3.up * 0.5f, size * 1.4f, 1.2f, TaskFx.Gold, true);

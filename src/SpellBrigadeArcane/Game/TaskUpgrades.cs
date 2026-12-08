@@ -324,6 +324,7 @@ internal static class TaskUpgrades
         // r22: the shockwave ring swallowed the crab and flashed it white; a small burst at the contact point is enough
         hit = Vector3.Lerp(guard.To, c, 0.7f);
         GameVfx.Play(GameVfx.Burst, hit + Vector3.up * 0.3f, 1.1f, 0.8f, TaskFx.Gold, false);
+        CueSound.Play(CueSound.CrabKick, hit);
         Kicks++;
         if (Kicks <= 3)
         {
@@ -484,6 +485,7 @@ internal static class TaskUpgrades
     private static void Pulse(Vector3 center, float reach)
     {
         Pulses++;
+        CueSound.Play(CueSound.CirclePulse, center, 0.8f);
         GameVfx.Play(GameVfx.MagicCircle, center + Vector3.up * 0.05f, reach * 0.6f, 1.2f, TaskFx.Gold, bright: true); // a painted flash of the whole circle
         if (GameVfx.Play(GameVfx.Shockwave, center, reach, 2.5f, TaskFx.Gold, GameVfx.ShockwaveDrops) == null)
         {
@@ -529,6 +531,7 @@ internal static class TaskUpgrades
         if (Luring.Count > 0 && Cool.TryUse(11, now, TaskmasterRules.LureRepull)) Repull(center, stopAt, now);
         if (!Cool.TryUse(1, now, TaskmasterRules.LureInterval)) return;
         Lures++;
+        CueSound.Play(CueSound.AltarLure, center, 0.8f);
         var tint = AltarColour(altar);
         var ringAt = center + Vector3.up * 0.4f;
         var windUp = GameVfx.Play(GameVfx.WindUp, center, TaskmasterRules.LureRadius, 2f, tint);
@@ -664,6 +667,7 @@ internal static class TaskUpgrades
                 if (shy != null) shy.enabled = false; // its targeter would steer away from players; we steer its agent instead
                 if (GameVfx.Play(GameVfx.Burst, item.transform.position, 1.8f, 1.5f, TaskFx.Green) == null) TaskFx.Ring(item.transform.position, 0.3f, 1.8f, 0.6f, TaskFx.Green, 0.2f);
                 Charmed++;
+                CueSound.Play(CueSound.MushroomCharm, item.transform.position);
                 if (Charmed <= 3) ModLog.Info($"Taskmaster: a shy mushroom stops fleeing and comes to you (navigator {(shy == null ? "not found" : "found")}, agent {(agent == null ? "none" : agent.isOnNavMesh ? "on navmesh" : "off navmesh")}).");
             }
 

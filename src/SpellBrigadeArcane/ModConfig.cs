@@ -22,6 +22,7 @@ internal static class ModConfig
 
     public static ConfigEntry<string> GambleKey { get; private set; } = null!;
     public static ConfigEntry<float> GambleVolume { get; private set; } = null!;
+    public static ConfigEntry<float> CueVolume { get; private set; } = null!;
 
     public static ConfigEntry<bool> GambleCaptures { get; private set; } = null!;
 
@@ -65,6 +66,10 @@ internal static class ModConfig
 
         GambleVolume = config.Bind("General", "GambleVolume", 0.8f,
             "Gamble (tier 7): volume of the slot machine sounds (lever, reels, results), 0 to 1; 0 = silent.");
+
+        CueVolume = config.Bind("General", "CueVolume", 0.8f,
+            "Collector and Taskmaster (tier 7): volume of their sound cues (bird dive and mark, golden frenzy, crab kick, " +
+            "circle pulse, altar lure, charmed mushroom), 0 to 1; 0 = silent. They are the game's own sounds.");
 
         GambleCaptures = config.Bind("Debug", "GambleCaptures", false,
             "Test aid: screenshots of the first 3 slot machine pulls each session (at the pull, mid-spin and as each reel " +

@@ -39,6 +39,7 @@ internal static class Frenzy
             if (GameVfx.Play(GameVfx.Shockwave, at.Value, 6f, 1.5f, TaskFx.Gold, true, GameVfx.ShockwaveDrops) == null)
                 TaskFx.Ring(at.Value, 0.5f, 6f, 0.6f, TaskFx.Gold, 0.4f);
             GameVfx.Play(GameVfx.Burst, at.Value + Vector3.up * 0.5f, 3f, 1.5f, TaskFx.Gold, true);
+            CueSound.Play(CueSound.Frenzy, at.Value);
         }
 
         if (_aura == null)
